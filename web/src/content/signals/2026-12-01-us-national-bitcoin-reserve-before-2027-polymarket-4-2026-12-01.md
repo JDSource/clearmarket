@@ -1,0 +1,62 @@
+---
+signal_id: "CMSIG2026120108"
+signal_slug: "us-national-bitcoin-reserve-before-2027-polymarket-4-2026-12-01"
+headline: "US national Bitcoin reserve before 2027: Polymarket 4%"
+semantic_title: "US national Bitcoin reserve before 2027 remains a long shot"
+telemetry: "Polymarket 4%"
+category_tag: "MOMENTUM_REPRICING"
+detection_path: "news_cycle"
+pre_news_classification: "concurrent"
+published_at: "2026-12-01T02:06:47.000Z"
+event_id: "CM-EVT-0F2G0B8X49"
+event_slug: "us-national-bitcoin-reserve-before-2027"
+event_question: "Will the United States establish a national Bitcoin reserve before 2027?"
+primary_market:
+  platform: "polymarket"
+  platform_market_id: "0x953b1439569eef0a0e639566acd35d32ebadee8ab70dbb2f8e00bb936a277aa2"
+  question_raw: "US national Bitcoin reserve before 2027?"
+  current_price: 0.045
+  volume_24h_usd: 365.05
+  arbitration_model: "uma_oracle"
+  resolves_at: "2026-12-31T00:00:00Z"
+bullets:
+  - "Polymarket prices 4% on the United States establishing a national Bitcoin reserve before 2027."
+  - "Russia's move to open state exchange Bitcoin trading while restricting foreign buyers highlights diverging sovereign crypto strategies globally."
+  - "Russia's new Bitcoin exchange regime and Binance's shift of its entire SAFU fund from Bitcoin to USDC both reflect institutional repositioning that does not directly support a US reserve."
+  - "Resolution via UMA oracle before 2027; would require a formal US government announcement of a strategic Bitcoin reserve, for which no legislative pathway is currently reported."
+atomic_claims:
+  - type: "news_event"
+    significance:
+      threshold: 5
+      threshold_unit: "rank"
+      passed: true
+      reason: "surfaced in the daily Exa news-cycle scan; mechanically matched to an active polymarket market"
+    story: "Russia's central bank blocked investors from 'unfriendly' countries from buying Bitcoin through Russian intermediaries for six months, coinciding with the launch of Bitcoin trading on Moscow Exchange and SPB Exchange."
+    publisher: "Micah Zimmerman"
+    published_at: "2026-12-01T02:06:47.000Z"
+    source_url: "https://bitcoinmagazine.com/news/russia-bars-unfriendly-foreigners-bitcoin"
+    field_provenance:
+      story:
+        tier: "mediated"
+        method: "exa_search"
+        source: "Micah Zimmerman"
+        source_url: "https://bitcoinmagazine.com/news/russia-bars-unfriendly-foreigners-bitcoin"
+        retrieved_at: "2026-12-01T07:47:30+00:00"
+  - type: "pm_response"
+    notes: "Polymarket holds 4% on a US Bitcoin reserve; Russian crypto policy developments provide no direct evidence of US action to move this contract."
+    field_provenance:
+      notes:
+        tier: "editorial"
+        method: "llm_judge_cm_signal_v1"
+sources:
+  - label: "Micah Zimmerman: Russia Bars 'Unfriendly' Foreigners From Buying Bitcoin"
+    url: "https://bitcoinmagazine.com/news/russia-bars-unfriendly-foreigners-bitcoin"
+    published_at: "2026-12-01T02:06:47.000Z"
+    retrieved_at: "2026-12-01T07:47:30+00:00"
+field_provenance:
+  pm_data: "polymarket_api"
+  news_context: "exa_search"
+  editorial_judgment: "cm_signal_llm_judge"
+---
+
+Surfaced by the daily news-cycle scan (Exa retrieval, Claude ranking): one of the day's significant stories, matched to the ClearMarket event pricing it. News-cycle wires publish on coverage, not editorial selection.
