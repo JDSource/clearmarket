@@ -66,10 +66,10 @@ Connect via mcp-remote (Claude Desktop / Cursor): npx -y mcp-remote https://api.
 
 Jurisdiction-specific distribution rule-sets screened per contract. eligibility screens are NOT market quality — quality is the Resolution Clarity Grade. Statuses (eligible / review / not_eligible) describe fit against one named rule-set only. Screening data supporting a dealer's own determination, not a compliance opinion.
 
-- https://clearmarket.fyi/screens/ : index of screens (first regime: ciro-26-0076 — CIRO Administrative Bulletin 26-0076, Canadian dealer distribution under IDPC Rule 2246(2))
-- https://clearmarket.fyi/screens/ciro-26-0076/ : per-contract statuses, review clusters, verbatim rule mapping
-- https://clearmarket.fyi/screens/ciro-26-0076.json : machine twin (screen summary + market-id lists by status; full per-contract records in the .csv)
-- https://clearmarket.fyi/screens/ciro-26-0076.csv : flat per-contract export
+- https://clearmarket.fyi/screens/ : index of screens (current regime: ciro-26-0215 — CIRO Administrative Bulletin 26-0215 of Oct 16, 2026, Canadian dealer distribution under IDPC Rule 2246(2); it replaced ciro-26-0076, whose URLs now point here)
+- https://clearmarket.fyi/screens/ciro-26-0215/ : per-contract statuses, review clusters, verbatim rule mapping
+- https://clearmarket.fyi/screens/ciro-26-0215.json : machine twin (screen summary + market-id lists by status; full per-contract records in the .csv)
+- https://clearmarket.fyi/screens/ciro-26-0215.csv : flat per-contract export
 
 ## Research — validation backtest
 

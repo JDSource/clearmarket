@@ -5,8 +5,25 @@ the funnel by default; --write emits web/data/eligibility-<regime>.json for
 the site/API build to join in.
 
 Regimes are config, not code: each is a rule-set over fields the bundle
-already carries. First regime: CIRO Administrative Bulletin 26-0076 (Canadian
-dealers offering event contracts under IDPC Rule 2246(2)).
+already carries. Current regime: CIRO Administrative Bulletin 26-0215
+(Oct 16, 2026; Canadian dealers offering event contracts under IDPC Rule
+2246(2)). It replaced the terms of Bulletin 26-0076 (Mar 26, 2026), which stays
+in REGIMES so any past result can be reproduced.
+
+What 26-0215 changed for the screen (Appendix A, verified against the CIRO PDF
+2026-12-29):
+  - Section 1 now carries an INDICATOR test and an OUTCOME-DATA test ("derived
+    from an authoritative source..."). Source commitment is therefore an
+    eligibility term under this regime: a core-subject contract with no named
+    source, or a source outside the authoritative classes, is held for review.
+    (Under 26-0076 source was diligence metadata only.)
+  - The bulletin's own examples exclude corporate events (IPO, acquisition,
+    employer terminations) from the permitted categories -> not_eligible.
+  - Environmental widened from global temperature to any "climate or other
+    environmental indicator published by a recognized governmental, scientific
+    or meteorological authority" (measured rainfall is the bulletin's example).
+  - Section 3 names sports and entertainment. Section 5 bars displaying any
+    non-permitted contract to clients.
 
 Three-state output, deliberately (public vocabulary — never pass/fail, so a
 jurisdiction-scoping fact cannot be misread as market quality):
@@ -27,6 +44,7 @@ import argparse
 import json
 import re
 import sys
+import time
 from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -45,7 +63,7 @@ BUNDLE = ROOT / "web/data/universe-enriched-linked.json"
 SOURCE_CLASSES = [
     # --- pass tier ---------------------------------------------------------
     ("gov_federal", "pass", [
-        r"bureau of labor statistics", r"bureau of economic analysis",
+        r"bureau of labor statistics", r"\bbls\b", r"bureau of economic analysis", r"\bbea\b", r"\bfred\b",
         r"federal reserve", r"fred\.stlouisfed", r"u\.?s\.? treasury", r"department of the treasury",
         r"library of congress", r"united states congress", r"white house",
         r"supreme court", r"federal election commission", r"securities and exchange commission",
@@ -161,6 +179,53 @@ CLIMATE_CORE = [
     r"warmest", r"hottest year", r"climate indicator", r"sea level",
     r"carbon dioxide", r"\bco2\b", r"arctic sea ice",
 ]
+# 26-0215 additions -----------------------------------------------------------
+# Measured weather/environment values (bulletin example: "measured rainfall").
+# Storm/landfall EVENTS are not indicators and stay in the penumbra.
+ENV_MEASURED = [
+    r"rainfall", r"precipitation", r"snowfall", r"inches of (rain|snow)",
+    r"temperature", r"\bhigh temp", r"\blow temp", r"air quality", r"\baqi\b",
+]
+# Corporate events the bulletin's examples place OUTSIDE the permitted
+# categories ("whether a company will announce an IPO or acquisition",
+# "whether a particular employer will terminate employees"). Kept narrow.
+NON_INDICATOR_EVENT = [
+    r"\bipo\b", r"initial public offering", r"go(es)? public",
+    r"\bacqui(re|res|red|sition)\b", r"\bmerger?\b", r"\bmerge with\b",
+    r"terminate employees",
+]
+# Questions that mention an indicator but settle on something else: a committee's
+# membership decision or whether a release happens on time. Not a measured value,
+# so held for review rather than passed on the indicator's name. (Found on the
+# 2026-12-29 refresh: "Which companies will be added to the S&P 500", "Will the
+# CPI in September be released?" passed as core subjects.)
+NOT_A_VALUE_REVIEW = [
+    r"\b(added to|join|joins|removed from|dropped from)\b.{0,40}(s&p|nasdaq|dow|russell|index)",
+    r"\bbe released\b", r"\brelease(d)? (on time|late|delayed)\b", r"\bbe (delayed|postponed)\b",
+]
+# Subject -> the agency that actually publishes the value. First match wins, so
+# order runs specific to general. Used only under a source gate: a contract
+# whose NAMED source cannot produce the settling value does not evidence
+# "derived from an authoritative source". (Found 2026-12-29: Kalshi's series
+# metadata lists the BLS Employment Situation release as the settlement source
+# for its mortgage-rate, nominal-GDP and Fed rate-change-count series.)
+SUBJECT_PUBLISHER = [
+    # a statistic for another country is not published by a US agency
+    (r"\b(brazil|china|france|germany|japan|canada|india|mexico|italy|spain|eurozone|euro area|uk|united kingdom)\b",
+     r"ibge|statistics canada|statcan|eurostat|office for national statistics|\bons\b|imf|international monetary|world bank|oecd|national bureau of statistics|insee|destatis|bank of (england|canada|japan)|european central bank|\becb\b"),
+    (r"mortgage rate|30-?y(ea)?r (frm|mortgage)", r"freddie mac|mortgage bankers|\bmba\b"),
+    (r"\bgdp\b|recession", r"bureau of economic analysis|\bbea\b|\bnber\b|national bureau of economic|imf|international monetary|world bank|statistics canada|eurostat|office for national statistics"),
+    (r"fed(eral)? funds|federal reserve|\bfomc\b|rate (cut|hike|change|decision)", r"federal reserve|\bfomc\b"),
+    (r"\bcpi\b|consumer price|inflation|unemployment|jobless|payroll|nonfarm|productivity|\bppi\b|producer price", r"bureau of labor statistics|\bbls\b|department of labor"),
+]
+
+
+def source_matches_subject(text, sources):
+    """True / False when the subject maps to a known publisher; None when it does not."""
+    for subj, pub in SUBJECT_PUBLISHER:
+        if re.search(subj, text):
+            return bool(re.search(pub, sources))
+    return None
 POLITICAL_FLAG = [
     r"election", r"nominee", r"nomination", r"referendum", r"impeach",
     r"appointed?", r"confirmation", r"cabinet", r"president(ial)?",
@@ -169,7 +234,32 @@ POLITICAL_FLAG = [
 ]
 
 REGIMES = {
+    "ciro-26-0215": {
+        "name": "CIRO Administrative Bulletin 26-0215 / IDPC Rule 2246(2)",
+        "bulletin": "26-0215",
+        "bulletin_date": "2026-10-16",
+        "open_only": True,             # screen contracts open for trading; finished ones are stamped market_not_open
+        "term_from_open": True,        # Section 2 = the contract's own duration (listing to maturity)
+        "screen_version": "v1",
+        "supersedes": "ciro-26-0076",
+        "venues": ["kalshi"],
+        "categories": ["economics", "financials", "climate"],
+        # crypto stays review-only: a CF Benchmarks rate may be an
+        # "authoritative financial-market benchmark", but that is a judgment.
+        "review_only_categories": ["crypto"],
+        "min_days_to_resolution": 30,
+        "env_measured": True,          # Section 1 environmental widening
+        "non_indicator_events": True,  # bulletin examples: IPO / acquisition / terminations
+        "source_gate": True,           # Section 1 outcome-data requirement
+        "buckets": {"economic_forecasts": "economic_indicators",
+                    "financial_indicators": "financial_indicators",
+                    "environment_forecasts": "environmental_indicators"},
+    },
     "ciro-26-0076": {
+        "bulletin": "26-0076",
+        "bulletin_date": "2026-03-26",
+        "screen_version": "v1",
+        "superseded_by": "ciro-26-0215",
         "name": "CIRO Administrative Bulletin 26-0076 / IDPC Rule 2246(2)",
         "venues": ["kalshi"],          # CFTC-regulated venue a dealer could route to
         # CM categories forming the CANDIDATE pool for the three Appendix A
@@ -209,8 +299,10 @@ def match_any(patterns, text):
     return any(re.search(p, text) for p in patterns)
 
 
-def classify_subject(m, event):
-    """Appendix A §1 bucket fit: ('core', bucket) | ('penumbra', None) | political flag."""
+def classify_subject(m, event, regime=None):
+    """Appendix A §1 bucket fit: ('core', bucket) | ('penumbra', None) |
+    ('political', None) | ('non_indicator', None)."""
+    regime = regime or {}
     text = " ".join([
         str((event or {}).get("question", "")),
         str(m.get("question_raw", "")),
@@ -218,20 +310,79 @@ def classify_subject(m, event):
     ]).lower()
     if match_any(POLITICAL_FLAG, text):
         return "political", None
+    # Checked BEFORE the core patterns so "IPO on Nasdaq" cannot pass on the
+    # word "nasdaq".
+    if regime.get("non_indicator_events") and match_any(NON_INDICATOR_EVENT, text):
+        return "non_indicator", None
+    if regime.get("non_indicator_events") and match_any(NOT_A_VALUE_REVIEW, text):
+        return "penumbra", None
+    env = CLIMATE_CORE + (ENV_MEASURED if regime.get("env_measured") else [])
+    names = regime.get("buckets", {})
     for bucket, pats in (("economic_forecasts", ECON_CORE),
                          ("financial_indicators", FIN_CORE),
-                         ("environment_forecasts", CLIMATE_CORE)):
+                         ("environment_forecasts", env)):
         if match_any(pats, text):
-            return "core", bucket
+            return "core", names.get(bucket, bucket)
     return "penumbra", None
 
 
-def screen_market(m, event, regime, now):
+OPEN_CACHE = ROOT / "web/data/kalshi-open-times.json"
+KALSHI_MARKETS = "https://api.elections.kalshi.com/trade-api/v2/markets"
+
+
+def load_open_times(markets, fetch=True):
+    """ticker -> listing time (ISO). Bundles built after 2026-12-29 carry
+    open_at; for older rows the venue's public API is asked once and the answer
+    cached (a listing time never changes). Network failure is tolerated: a
+    contract with no known listing time falls back to time remaining from the
+    screen date, the stricter measure."""
+    import urllib.request
+    cache = {}
+    if OPEN_CACHE.exists():
+        try:
+            cache = json.loads(OPEN_CACHE.read_text())
+        except ValueError:
+            cache = {}
+    need = [m["platform_market_id"] for m in markets
+            if not m.get("open_at") and m.get("platform_market_id") not in cache]
+    if fetch and need:
+        got = 0
+        for i in range(0, len(need), 100):
+            url = KALSHI_MARKETS + "?limit=200&tickers=" + ",".join(need[i:i + 100])
+            for attempt in range(4):
+                try:
+                    req = urllib.request.Request(url, headers={"User-Agent": "clearmarket-screen/1.0"})
+                    with urllib.request.urlopen(req, timeout=30) as r:
+                        for k in json.load(r).get("markets", []):
+                            if k.get("open_time"):
+                                cache[k["ticker"]] = k["open_time"]
+                                got += 1
+                    break
+                except Exception as e:  # noqa: BLE001 — never block the screen on the network
+                    if attempt == 3:
+                        print(f"  open-time fetch failed for a batch ({e}); falling back for those", file=sys.stderr)
+                    else:
+                        time.sleep(2 * (attempt + 1))   # venue rate limit: back off and retry
+            time.sleep(0.4)
+        OPEN_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        OPEN_CACHE.write_text(json.dumps(cache, sort_keys=True))
+        print(f"  listing times: fetched {got} of {len(need)} missing ({len(cache)} cached)", file=sys.stderr)
+    return cache
+
+
+def screen_market(m, event, regime, now, open_times=None):
     """Return (status, reasons, bucket). Mechanical fails first; then the
     Appendix A subject test sorts core (pass) from penumbra/political (review).
-    Source class is diligence METADATA, not an eligibility gate — the bulletin
-    contains no source-verifiability term."""
+    Under 26-0076 source class is diligence METADATA only (that bulletin has no
+    source term). Under 26-0215 (regime["source_gate"]) Section 1 requires
+    outcome data "derived from an authoritative source", so a core subject
+    without a named, authoritative-class source is held for review."""
     reasons = []
+
+    if regime.get("open_only") and m.get("status") != "open":
+        # finished or halted: nothing a dealer could offer. Stamped, but not
+        # counted in the screen's funnel.
+        return "not_eligible", ["market_not_open"], None
 
     cat = (event or {}).get("category")
     review_only = cat in regime.get("review_only_categories", [])
@@ -244,8 +395,17 @@ def screen_market(m, event, regime, now):
     resolve = parse_dt(m.get("resolve_at") or m.get("close_at"))
     if not resolve:
         reasons.append("no_resolution_date")
-    elif resolve < now + timedelta(days=regime["min_days_to_resolution"]):
-        reasons.append("under_min_maturity")
+    else:
+        # Section 2 is a floor on the contract's DURATION ("it can't be such a
+        # short contract"): measured from listing where the regime says so and
+        # the listing time is known; otherwise from the screen date.
+        start = now
+        if regime.get("term_from_open"):
+            opened = parse_dt(m.get("open_at") or (open_times or {}).get(m.get("platform_market_id")))
+            if opened:
+                start = opened
+        if resolve < start + timedelta(days=regime["min_days_to_resolution"]):
+            reasons.append("under_min_maturity")
 
     if reasons:
         return "not_eligible", reasons, None
@@ -255,19 +415,69 @@ def screen_market(m, event, regime, now):
         # where settlement structure mirrors the CME example
         return "review", ["category_not_enumerated_s1"], None
 
-    kind, bucket = classify_subject(m, event)
+    kind, bucket = classify_subject(m, event, regime)
     if kind == "political":
         return "review", ["political_nature_s3"], None
+    if kind == "non_indicator":
+        return "not_eligible", ["not_an_indicator_s1"], None
     if kind == "core":
+        if regime.get("source_gate"):
+            # Section 1 outcome-data term (26-0215). The bucket is kept on the
+            # record so a reviewer sees which category the subject matched.
+            if m.get("source_commitment") != "named":
+                return "review", ["source_not_committed_s1"], bucket
+            _, tier = classify_source(m.get("resolution_source"))
+            if tier != "pass":
+                return "review", ["source_authority_s1"], bucket
+            text = (str((event or {}).get("question", "")) + " " + str(m.get("question_raw", ""))).lower()
+            # the named source plus the contract's own rules text (the
+            # editorial resolution_source_list is too noisy to use here)
+            srcs = (str(m.get("resolution_source") or "") + " " +
+                    str(m.get("resolution_rules_raw") or "")).lower()
+            if source_matches_subject(text, srcs) is False:
+                return "review", ["source_mismatch_s1"], bucket
         return "eligible", [], bucket
     return "review", ["category_interpretation_s1"], None
 
 
+def reason_definitions(regime):
+    """Plain-English legend for the machine reason codes, per regime — mirrored
+    in web/src/lib/eligibility.ts REASON_COPY; keep the two in step."""
+    b = regime.get("bulletin", "")
+    new = bool(regime.get("source_gate"))
+    cats = ("economic indicators, environmental indicators, financial indicators" if new
+            else "economic forecasts, financial indicators, environment forecasts")
+    d = {
+        "category_not_permitted": f"Subject falls outside the categories Section 1 of Bulletin {b} Appendix A permits ({cats})"
+            + (" or is named as prohibited in Section 3 (sports, entertainment, elections, political events)." if new
+               else " — e.g. sports, entertainment, elections."),
+        "under_min_maturity": ("The contract's term, from listing to maturity, is under the 30-day minimum (Section 2)." if regime.get("term_from_open")
+                               else "Term to maturity is under the 30-day minimum (Section 2)."),
+        "market_not_open": "Not open for trading (resolved, closed or halted), so there is nothing to offer. Not counted in the screen's totals.",
+        "no_resolution_date": "No parseable resolution date, so the Section 2 term test cannot be evidenced.",
+        "category_interpretation_s1": ("Sits in a permitted category but is not clearly an 'indicator' as Section 1 defines it (an objectively measurable value published under an established methodology) — held for a documented judgment."
+            if new else "Fits a Section 1 permitted category only under interpretation — Section 1's 'such as' examples are macro statistics and this subject is adjacent rather than enumerated."),
+        "category_not_enumerated_s1": "Subject category is not enumerated in Section 1 (currently crypto price contracts) — held for review rather than excluded.",
+        "political_nature_s3": "Language suggests political character (Section 3) inside an otherwise permitted category.",
+        "venue_out_of_scope": "Venue outside the regime's scope (CIRO terms require CFTC-regulated venues).",
+    }
+    if new:
+        d.update({
+            "not_an_indicator_s1": "A corporate event (IPO, acquisition, merger, layoffs), which the bulletin's own examples place outside the permitted categories: Section 1 permits contracts on indicators, not on events with an economic or financial connection.",
+            "source_not_committed_s1": "Permitted subject, but the contract commits to no named resolution source, so the Section 1 requirement that outcome data be 'derived from an authoritative source' cannot be evidenced from the contract.",
+            "source_mismatch_s1": "Permitted subject, but the resolution source the venue names for the contract is not the body that publishes the settling value (e.g. a mortgage-rate contract naming a labour-market release) — the Section 1 'authoritative source' requirement is not evidenced by the venue's own metadata.",
+            "source_authority_s1": "Permitted subject with a named resolution source that is not in a class this screen treats as authoritative (government, central bank, official statistics agency, exchange or regulated benchmark) — held for a documented judgment under Section 1.",
+        })
+    return d
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--regime", default="ciro-26-0076", choices=REGIMES)
+    ap.add_argument("--regime", default="ciro-26-0215", choices=REGIMES)
     ap.add_argument("--write", action="store_true",
                     help="emit web/data/eligibility-<regime>.json")
+    ap.add_argument("--no-fetch", action="store_true",
+                    help="do not ask the venue for missing listing times (use cache only)")
     ap.add_argument("--asof", default=None,
                     help="screen as of this ISO date (default: now UTC)")
     args = ap.parse_args()
@@ -288,9 +498,16 @@ def main():
     funnel = Counter()
 
     in_scope = [m for m in bundle["markets"] if m.get("platform") in regime["venues"]]
+    open_times = {}
+    if regime.get("term_from_open"):
+        cand = regime["categories"] + regime.get("review_only_categories", [])
+        open_times = load_open_times(
+            [m for m in in_scope if m.get("status") == "open"
+             and (events.get(m.get("event_id")) or {}).get("category") in cand],
+            fetch=not args.no_fetch)
     for m in in_scope:
         ev = events.get(m.get("event_id"))
-        status, reasons, bucket = screen_market(m, ev, regime, now)
+        status, reasons, bucket = screen_market(m, ev, regime, now, open_times)
         src_cls, _ = classify_source(m.get("resolution_source"))
         out[m["market_id"]] = {
             "regime": args.regime,
@@ -303,6 +520,9 @@ def main():
             "rcg_grade": m.get("resolution_clarity_grade"),
             "screened_at": now.date().isoformat(),
         }
+        if reasons[:1] == ["market_not_open"]:
+            stats["not_open"] += 1
+            continue
         stats[status] += 1
         if status == "eligible":
             pass_buckets[bucket] += 1
@@ -327,6 +547,9 @@ def main():
         if first in ("under_min_maturity", "no_resolution_date"):
             continue
         funnel["2_maturity"] += 1
+        if first == "not_an_indicator_s1":
+            continue
+        funnel["2b_indicator"] += 1
         if rec["status"] == "eligible":
             funnel["3_eligible"] += 1
 
@@ -338,6 +561,8 @@ def main():
     print(f"\n  STATUS: eligible {stats['eligible']} / review {stats['review']} / not_eligible {stats['not_eligible']}")
     print(f"\n  ELIGIBLE by bucket: {dict(pass_buckets)}")
     print(f"  REVIEW by reason: {dict(review_reasons)}")
+    ne = Counter(r["reasons"][0] for r in out.values() if r["status"] == "not_eligible")
+    print(f"  NOT ELIGIBLE by first reason: {dict(ne)}")
     print("\n  DILIGENCE metadata on the ELIGIBLE set (source_commitment, class):")
     for (sc, cls), n in pass_diligence.most_common(10):
         print(f"   {n:>5}  commitment={sc}  class={cls}")
@@ -368,7 +593,13 @@ def main():
             ev = events.get(m.get("event_id")) or {}
             q = str(ev.get("question", "?"))
             reason = rec["reasons"][0]
-            if reason == "category_not_enumerated_s1":
+            if reason == "source_not_committed_s1":
+                key, label = "source_not_committed", "Permitted subject, no committed resolution source (Section 1 outcome data)"
+            elif reason == "source_mismatch_s1":
+                key, label = "source_mismatch", "Permitted subject, named source does not publish the settling value (Section 1 outcome data)"
+            elif reason == "source_authority_s1":
+                key, label = "source_authority", "Permitted subject, named source not in an authoritative class (Section 1 outcome data)"
+            elif reason == "category_not_enumerated_s1":
                 key, label = "crypto_prices", "Crypto price contracts (category not enumerated in Section 1)"
             elif reason == "political_nature_s3":
                 key, label = "political_language", "Political-language flags (Section 3 echo, in-category)"
@@ -397,29 +628,27 @@ def main():
         summary = {
             "regime": args.regime,
             "regime_name": regime["name"],
-            "screen_version": "v1",
+            "screen_version": regime.get("screen_version", "v1"),
+            "bulletin": regime.get("bulletin"),
+            "bulletin_date": regime.get("bulletin_date"),
+            "supersedes": regime.get("supersedes"),
+            "superseded_by": regime.get("superseded_by"),
             "screened_at": now.date().isoformat(),
             "venue": regime["venues"][0],
             "funnel": {
                 "in_scope": funnel["0_in_scope"],
                 "candidate_category": funnel["1_category"],
                 "min_maturity": funnel["2_maturity"],
+                "indicator": funnel["2b_indicator"],
                 "eligible": stats["eligible"],
                 "review": stats["review"],
                 "not_eligible": stats["not_eligible"],
+                "not_open": stats["not_open"],
             },
             "eligible_categories": dict(pass_buckets),
             # Plain-English legend for the machine reason codes — mirrored in
             # web/src/lib/eligibility.ts REASON_COPY; keep the two in step.
-            "reason_definitions": {
-                "category_not_permitted": "Subject falls outside the categories Section 1 of Bulletin 26-0076 Appendix A permits (economic forecasts, financial indicators, environment forecasts) — e.g. sports, entertainment, elections.",
-                "under_min_maturity": "Term to maturity is under the 30-day minimum (Section 2).",
-                "no_resolution_date": "No parseable resolution date, so the Section 2 term test cannot be evidenced.",
-                "category_interpretation_s1": "Fits a Section 1 permitted category only under interpretation — Section 1's 'such as' examples are macro statistics and this subject is adjacent rather than enumerated.",
-                "category_not_enumerated_s1": "Subject category is not enumerated in Section 1 (currently crypto price contracts) — held for review rather than excluded.",
-                "political_nature_s3": "Language suggests political character (Section 3) inside an otherwise permitted category.",
-                "venue_out_of_scope": "Venue outside the regime's scope (CIRO terms require CFTC-regulated venues).",
-            },
+            "reason_definitions": reason_definitions(regime),
             "eligible_no_committed_source": sum(
                 n for (sc, _), n in pass_diligence.items() if sc != "named"),
             "review_reasons": dict(review_reasons),

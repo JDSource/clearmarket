@@ -50,8 +50,8 @@ try {
   // Read both into temporaries and assign only if BOTH parse: the two files
   // are only valid as a pair (a populated map with an empty screen_version
   // would seed 6k versionless records and break result traceability).
-  const byMarket = JSON.parse(readFileSync(resolve(REPO, 'web', 'data', 'eligibility-ciro-26-0076.json'), 'utf-8'));
-  const version = JSON.parse(readFileSync(resolve(REPO, 'web', 'data', 'eligibility-ciro-26-0076-summary.json'), 'utf-8')).screen_version;
+  const byMarket = JSON.parse(readFileSync(resolve(REPO, 'web', 'data', 'eligibility-ciro-26-0215.json'), 'utf-8'));
+  const version = JSON.parse(readFileSync(resolve(REPO, 'web', 'data', 'eligibility-ciro-26-0215-summary.json'), 'utf-8')).screen_version;
   if (!version) throw new Error('summary has no screen_version');
   eligByMarket = byMarket;
   eligVersion = version;

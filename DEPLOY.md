@@ -87,7 +87,7 @@ cd api && wrangler d1 execute clearmarket --remote --file=zombie-cols-migration.
 ```
 Freshness migration (2026-09-17): `cd api && wrangler d1 execute clearmarket --remote --file=freshness-migration.sql` — adds
 `markets.last_checked_at`, `marks_daily.price_as_of/carried_forward`, and the `cron_runs` + `feed_meta` tables. The Worker's
-daily 15:00 UTC step applies the site-side sweep (`status-sweep-latest.json`) and screen (`eligibility-ciro-26-0076*.json`)
+daily 15:00 UTC step applies the site-side sweep (`status-sweep-latest.json`) and screen (`eligibility-ciro-26-0215*.json`)
 files from R2 into D1, so a reseed is no longer the only path from bundle to API. (15:00 because GitHub schedules on this repo start
 ~5 hours late: the 06:30 sweep runs ≈12:00Z and the 08:00 screen ≈13:00Z — check `gh run list` before moving it.)
 Kalshi prices come from `kalshi-marks.yml` (GitHub runner, hourly) via `kalshi-tracked-latest.json` in R2 because Kalshi 429s

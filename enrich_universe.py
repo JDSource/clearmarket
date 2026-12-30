@@ -39,7 +39,8 @@ import enhance as E  # reuse llm_call, prompts, cache, cost stats, helpers
 from classify import (CATEGORIES_IN, grade_market, classify_bundle_type,
                      parse_ladder_deadline)
 
-UNIVERSE_DIR = Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04"
+# Universe pull to read. Override with CM_UNIVERSE_DIR for a newer pull.
+UNIVERSE_DIR = Path(__import__("os").environ.get("CM_UNIVERSE_DIR") or Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04")
 OUT_DIR      = Path.home() / "jeremy-os/outputs/clearmarket/samples-universe"
 RUN_AT       = datetime.now(timezone.utc).isoformat()
 
@@ -93,6 +94,7 @@ def build_kalshi_market(m: dict, event_id: str, src: dict | None = None) -> dict
         "contract_type":         "binary",
         "settlement_currency":   "USD",
         "underlying_reference":  E.EDITORIAL_STUB,   # filled per-event below (editorial gloss)
+        "open_at":               m.get("open_time"),   # listing time; the eligibility screen measures term to maturity from it
         "close_at":              m.get("close_time"),
         "resolve_at":            m.get("expected_expiration_time") or m.get("expiration_time"),
         "_expiration_time":          m.get("expiration_time"),           # native per-rung (ladder reconcile)

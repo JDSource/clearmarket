@@ -34,15 +34,20 @@ export type ScreenSummary = {
   regime: string;
   regime_name: string;
   screen_version: string;
+  bulletin?: string | null;
+  bulletin_date?: string | null; // date CIRO published the bulletin
+  supersedes?: string | null;
   screened_at: string;
   venue: string;
   funnel: {
     in_scope: number;
     candidate_category: number;
     min_maturity: number;
+    indicator?: number; // after the Section 1 indicator test (26-0215 onward)
     eligible: number;
     review: number;
     not_eligible: number;
+    not_open?: number; // finished contracts, stamped market_not_open, outside the totals above
   };
   eligible_categories: Record<string, number>;
   reason_definitions?: Record<string, string>;
@@ -51,7 +56,7 @@ export type ScreenSummary = {
   review_clusters: ReviewCluster[];
 };
 
-const REGIME = 'ciro-26-0076';
+const REGIME = 'ciro-26-0215';
 
 function load<T>(rel: string): T | null {
   try {
@@ -86,13 +91,18 @@ export function getMarketIdsByStatus(status: EligibilityStatus): string[] {
 }
 
 // Human-readable copy for reason codes (kept here so every surface says the
-// same thing). The Section refs point at Appendix A of bulletin 26-0076.
+// same thing). The Section refs point at Appendix A of bulletin 26-0215.
 export const REASON_COPY: Record<string, string> = {
   category_not_permitted: 'category outside the Appendix A Section 1 buckets',
-  under_min_maturity: 'term to maturity under 30 days (Section 2)',
+  under_min_maturity: 'contract term, listing to maturity, under 30 days (Section 2)',
+  market_not_open: 'not open for trading — outside the screen totals',
   no_resolution_date: 'no parseable resolution date (Section 2 cannot be evidenced)',
-  category_interpretation_s1: 'Section 1 interpretation open — the "such as" examples are macro statistics',
+  category_interpretation_s1: 'Section 1 interpretation open — not clearly an indicator as the bulletin defines one',
   category_not_enumerated_s1: 'category not enumerated in Section 1 (crypto)',
   political_nature_s3: 'Section 3 political-language flag inside a permitted category',
+  not_an_indicator_s1: 'corporate event (IPO, acquisition, merger) — the bulletin places these outside Section 1',
+  source_not_committed_s1: 'permitted subject, but no committed resolution source (Section 1 outcome data)',
+  source_mismatch_s1: 'permitted subject, but the named source does not publish the settling value (Section 1 outcome data)',
+  source_authority_s1: 'permitted subject, named source not in an authoritative class (Section 1 outcome data)',
   venue_out_of_scope: 'venue out of scope for this regime',
 };
