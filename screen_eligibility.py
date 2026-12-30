@@ -190,8 +190,8 @@ ENV_MEASURED = [
 # categories ("whether a company will announce an IPO or acquisition",
 # "whether a particular employer will terminate employees"). Kept narrow.
 NON_INDICATOR_EVENT = [
-    r"\bipo\b", r"initial public offering", r"go(es)? public",
-    r"\bacqui(re|res|red|sition)\b", r"\bmerger?\b", r"\bmerge with\b",
+    r"\bipo\b", r"initial public offering", r"go(es|ing)? public",
+    r"\bacqui(re|res|red|ring|sition|sitions)\b", r"\bmergers?\b", r"\bmerge with\b",
     r"terminate employees",
 ]
 # Questions that mention an indicator but settle on something else: a committee's
@@ -202,6 +202,8 @@ NON_INDICATOR_EVENT = [
 NOT_A_VALUE_REVIEW = [
     r"\b(added to|join|joins|removed from|dropped from)\b.{0,40}(s&p|nasdaq|dow|russell|index)",
     r"\bbe released\b", r"\brelease(d)? (on time|late|delayed)\b", r"\bbe (delayed|postponed)\b",
+    r"\b(published|issued|reported) (late|on time)\b",
+    r"\b(hold|have|call)s? an? (emergency |unscheduled )?meeting\b", r"\bdeclares? (a |an )?(global )?recession\b",
 ]
 # Subject -> the agency that actually publishes the value. First match wins, so
 # order runs specific to general. Used only under a source gate: a contract
@@ -211,9 +213,11 @@ NOT_A_VALUE_REVIEW = [
 # for its mortgage-rate, nominal-GDP and Fed rate-change-count series.)
 SUBJECT_PUBLISHER = [
     # a statistic for another country is not published by a US agency
-    (r"\b(brazil|china|france|germany|japan|canada|india|mexico|italy|spain|eurozone|euro area|uk|united kingdom)\b",
-     r"ibge|statistics canada|statcan|eurostat|office for national statistics|\bons\b|imf|international monetary|world bank|oecd|national bureau of statistics|insee|destatis|bank of (england|canada|japan)|european central bank|\becb\b"),
+    (r"\b(brazil|china|france|germany|japan|canada|canadian|montreal|toronto|vancouver|india|(?<!new )mexico|italy|spain|eurozone|euro area|uk|united kingdom|russia|argentina|australia|korea|turkey|switzerland|sweden|norway|new zealand|indonesia|south africa)\b",
+     r"indec|australian bureau of statistics|rosstat|tuik|statistics (korea|sweden|norway|new zealand|south africa)|ibge|statistics canada|statcan|eurostat|office for national statistics|\bons\b|imf|international monetary|world bank|oecd|national bureau of statistics|insee|destatis|bank of (england|canada|japan)|european central bank|\becb\b"),
     (r"mortgage rate|30-?y(ea)?r (frm|mortgage)", r"freddie mac|mortgage bankers|\bmba\b"),
+    (r"trade (deficit|balance|surplus)|retail sales|housing starts|building permits", r"census|bureau of economic analysis|\bbea\b|ft-?900"),
+    (r"home prices?|house prices?", r"fhfa|federal housing finance|case-?shiller|s&p (dow jones|corelogic|cotality)|national association of realtors"),
     (r"\bgdp\b|recession", r"bureau of economic analysis|\bbea\b|\bnber\b|national bureau of economic|imf|international monetary|world bank|statistics canada|eurostat|office for national statistics"),
     (r"fed(eral)? funds|federal reserve|\bfomc\b|rate (cut|hike|change|decision)", r"federal reserve|\bfomc\b"),
     (r"\bcpi\b|consumer price|inflation|unemployment|jobless|payroll|nonfarm|productivity|\bppi\b|producer price", r"bureau of labor statistics|\bbls\b|department of labor"),
@@ -308,13 +312,18 @@ def classify_subject(m, event, regime=None):
         str(m.get("question_raw", "")),
         " ".join((event or {}).get("tags", []) or []),
     ]).lower()
-    if match_any(POLITICAL_FLAG, text):
-        return "political", None
-    # Checked BEFORE the core patterns so "IPO on Nasdaq" cannot pass on the
-    # word "nasdaq".
+    # Corporate events first: checked BEFORE the core patterns so "IPO on Nasdaq"
+    # cannot pass on the word "nasdaq", and before the political flag so a tag
+    # like "underwriter-selection" does not turn an IPO question into a review.
     if regime.get("non_indicator_events") and match_any(NON_INDICATOR_EVENT, text):
         return "non_indicator", None
-    if regime.get("non_indicator_events") and match_any(NOT_A_VALUE_REVIEW, text):
+    if match_any(POLITICAL_FLAG, text):
+        return "political", None
+    # Judged on the contract's own wording where it has one: a generated event
+    # title can misstate a ladder ("Will the CPI in September be released?" sat
+    # over an ordinary CPI month-over-month ladder).
+    own = str(m.get("question_raw") or "").lower() or text
+    if regime.get("non_indicator_events") and match_any(NOT_A_VALUE_REVIEW, own):
         return "penumbra", None
     env = CLIMATE_CORE + (ENV_MEASURED if regime.get("env_measured") else [])
     names = regime.get("buckets", {})
@@ -344,7 +353,8 @@ def load_open_times(markets, fetch=True):
         except ValueError:
             cache = {}
     need = [m["platform_market_id"] for m in markets
-            if not m.get("open_at") and m.get("platform_market_id") not in cache]
+            if m.get("platform_market_id") and not m.get("open_at")
+            and m.get("platform_market_id") not in cache]
     if fetch and need:
         got = 0
         for i in range(0, len(need), 100):
@@ -403,6 +413,8 @@ def screen_market(m, event, regime, now, open_times=None):
         if regime.get("term_from_open"):
             opened = parse_dt(m.get("open_at") or (open_times or {}).get(m.get("platform_market_id")))
             if opened:
+                if opened.tzinfo is None:          # a naive listing time is read as UTC
+                    opened = opened.replace(tzinfo=timezone.utc)
                 start = opened
         if resolve < start + timedelta(days=regime["min_days_to_resolution"]):
             reasons.append("under_min_maturity")

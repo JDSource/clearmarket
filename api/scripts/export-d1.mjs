@@ -46,15 +46,18 @@ const NOW_SQL = `strftime('%Y-%m-%dT%H:%M:%fZ','now')`;
 // (eligibility-screens-decision.md). Seed builds fine without the files.
 let eligByMarket = {};
 let eligVersion = '';
+let eligBulletinDate = null;
 try {
   // Read both into temporaries and assign only if BOTH parse: the two files
   // are only valid as a pair (a populated map with an empty screen_version
   // would seed 6k versionless records and break result traceability).
   const byMarket = JSON.parse(readFileSync(resolve(REPO, 'web', 'data', 'eligibility-ciro-26-0215.json'), 'utf-8'));
-  const version = JSON.parse(readFileSync(resolve(REPO, 'web', 'data', 'eligibility-ciro-26-0215-summary.json'), 'utf-8')).screen_version;
+  const summary = JSON.parse(readFileSync(resolve(REPO, 'web', 'data', 'eligibility-ciro-26-0215-summary.json'), 'utf-8'));
+  const version = summary.screen_version;
   if (!version) throw new Error('summary has no screen_version');
   eligByMarket = byMarket;
   eligVersion = version;
+  eligBulletinDate = summary.bulletin_date ?? null;
   console.error(`eligibility: ${Object.keys(eligByMarket).length} screened markets (screen ${eligVersion})`);
 } catch (e) {
   eligByMarket = {};
@@ -65,7 +68,7 @@ const eligScreens = (marketId) => {
   const r = eligByMarket[marketId];
   if (!r) return null;
   return [{
-    regime: r.regime, screen_version: eligVersion, status: r.status,
+    regime: r.regime, ...(eligBulletinDate ? { bulletin_date: eligBulletinDate } : {}), screen_version: eligVersion, status: r.status,
     reasons: r.reasons ?? [], permitted_category: r.permitted_category ?? r.bucket ?? null, screened_at: r.screened_at,
   }];
 };
