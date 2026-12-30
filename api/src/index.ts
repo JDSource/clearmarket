@@ -367,7 +367,9 @@ async function listEvents(env: Env, url: URL, auth: Auth): Promise<Response> {
   // "live" = has at least one market still open (resolve/close in the future or unknown). Used to
   // subordinate resolved events (active first) and to support ?status filtering. Evaluated against
   // date('now') so it stays accurate continuously, not just at the last reseed.
-  const liveExpr = `EXISTS (SELECT 1 FROM markets m WHERE m.event_id = e.event_id AND m.status = 'open' AND (
+  // INDEXED BY: without it the planner walks idx_markets_status (every open market, once per event).
+  // At 21k open markets x 5.6k events that exceeded D1's CPU limit and reset the DB (2026-12-30).
+  const liveExpr = `EXISTS (SELECT 1 FROM markets m INDEXED BY idx_markets_event WHERE m.event_id = e.event_id AND m.status = 'open' AND (
     (m.resolve_at IS NULL AND m.close_at IS NULL) OR COALESCE(m.resolve_at, m.close_at) >= date('now')))`;
   const status = (p.get('status') || 'all').toLowerCase();
   if (status === 'active') where.push(liveExpr);
