@@ -30,7 +30,7 @@ MID=$(sqlite3 "$DB" "SELECT market_id FROM markets WHERE status='open' ORDER BY 
 MID2=$(sqlite3 "$DB" "SELECT market_id FROM markets WHERE status='open' ORDER BY market_id DESC LIMIT 1")
 EID=$(sqlite3 "$DB" "SELECT event_id FROM events LIMIT 1")
 echo "cron-resolved: $MID | drifted-description: $MID2 | ghost event: $EID"
-sqlite3 "$DB" "UPDATE markets SET status='resolved', last_price=1.0, volume_24h_usd=12345, last_updated_at='2026-10-01T00:00:00Z', reconciled_at='2026-10-01T00:00:00Z', last_checked_at='2026-10-01T00:00:00Z', eligibility_screens='[{\"regime\":\"ciro-26-0076\",\"status\":\"PROD\"}]' WHERE market_id='$MID';
+sqlite3 "$DB" "UPDATE markets SET status='resolved', last_price=1.0, volume_24h_usd=12345, last_updated_at='2026-10-01T00:00:00Z', reconciled_at='2026-10-01T00:00:00Z', last_checked_at='2026-10-01T00:00:00Z', eligibility_screens='[{\"regime\":\"ciro-26-0215\",\"status\":\"PROD\"}]' WHERE market_id='$MID';
 UPDATE markets SET question_raw='DRIFTED IN PROD', resolution_clarity_grade='Z' WHERE market_id='$MID2';
 INSERT INTO markets (market_id,event_id,platform,status,question_raw,bundle_vintage) VALUES ('ghost-not-in-bundle','$EID','kalshi','open','ghost',NULL);
 INSERT INTO markets (market_id,event_id,platform,status,question_raw,bundle_vintage) VALUES ('ghost-resolved-old','$EID','kalshi','resolved','old resolved ghost',NULL);

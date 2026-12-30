@@ -1,4 +1,4 @@
-// CSV twin of the CIRO 26-0076 eligibility screen — the analyst-in-Excel
+// CSV twin of the CIRO 26-0215 eligibility screen — the analyst-in-Excel
 // surface. One row per screened contract, all three statuses (free flag tier:
 // status + reason; the evidence file is the paid artifact). Same data the
 // HTML page and .json render.

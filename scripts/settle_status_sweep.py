@@ -73,7 +73,12 @@ def sweep_kalshi(markets, stats):
             continue
         if data is None:
             # venue no longer serves it — close it iff its close date has passed
-            if (m.get("close_at") or "9999")[:10] < TODAY:
+            # Never downgrade a market already recorded as resolved: the venue stops
+            # serving old settled markets, and "gone" then is not "closed unsettled".
+            # (2026-12-29: 13,014 resolved Kalshi markets were flipped to closed.)
+            if m.get("status") == "resolved":
+                stats["gone_left"] += 1
+            elif (m.get("close_at") or "9999")[:10] < TODAY:
                 m["status"] = "closed"
                 stats["gone_closed"] += 1
             else:
@@ -164,7 +169,9 @@ def sweep_poly(markets, stats):
         for cid in batch:
             if cid not in seen:
                 m = by_cid[cid]
-                if (m.get("close_at") or "9999")[:10] < TODAY:
+                if m.get("status") == "resolved":
+                    stats["gone_left"] += 1   # keep the recorded settlement
+                elif (m.get("close_at") or "9999")[:10] < TODAY:
                     m["status"] = "closed"
                     stats["gone_closed"] += 1
                 else:

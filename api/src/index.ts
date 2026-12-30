@@ -210,7 +210,7 @@ export function marketOut(m: any) {
     question_id: m.question_id ?? null,  // canonical question id: markets sharing it are the same question (across venues + events)
     also_on: parseJson(m.also_on, null),  // the same question priced on other venues [{venue, market_id, price}]; null if unique to this venue
     tags: parseJson(m.tags, []),
-    // Jurisdiction-specific distribution rule-set fit (e.g. ciro-26-0076): eligible / review /
+    // Jurisdiction-specific distribution rule-set fit (e.g. ciro-26-0215): eligible / review /
     // not_eligible against ONE named rule-set. NOT market quality — quality is rcg.grade.
     eligibility_screens: parseJson(m.eligibility_screens, null),
     // Two clocks. price_as_of (above) = last time the price CHANGED. last_checked_at = last time the
@@ -1015,7 +1015,7 @@ async function readData(env: Env, key: string, tries = 4): Promise<any> {
 const DISPATCH_CRON = '45 * * * *';
 const APPLY_UTC_HOUR = 15;     // GitHub schedules on this repo start ~5h late (06:30 job ≈ 12:00Z, 08:00 job ≈ 13:00Z); apply after both have landed
 const SWEEP_FILE = 'status-sweep-latest.json';
-const SCREEN_REGIME = 'ciro-26-0076';
+const SCREEN_REGIME = 'ciro-26-0215';
 
 type SweepChange = { market_id: string; status: string; last_price?: number | null; settled_at?: string | null; close_at?: string | null; resolve_at?: string | null };
 type ApplyResult = { step: string; applied: number; total: number; file_generated_at: string | null; skipped?: string; error?: string };
@@ -1089,6 +1089,8 @@ async function applyScreen(env: Env, runId: string, regime = SCREEN_REGIME): Pro
     ]);
     const version: string | undefined = summary?.screen_version;
     const screenedAt: string | undefined = summary?.screened_at;
+    // A regime that replaces an earlier bulletin names it in summary.supersedes; the old record is removed so a market never carries both.
+    const superseded: string | null = summary?.supersedes ?? null;
     if (!version || !screenedAt) throw new Error('screen summary lacks screen_version/screened_at');
     const ids = Object.keys(byMarket ?? {});
     if (ids.length < 1000) throw new Error(`screen file suspiciously small (${ids.length} records) — not applied`);
@@ -1101,12 +1103,13 @@ async function applyScreen(env: Env, runId: string, regime = SCREEN_REGIME): Pro
       ).bind(...chunk).all<{ market_id: string; eligibility_screens: string | null }>();
       for (const r of results) {
         const s = byMarket[r.market_id];
-        const next = { regime: s.regime ?? regime, screen_version: version, status: s.status, reasons: s.reasons ?? [],
+        const next = { regime: s.regime ?? regime, ...(summary?.bulletin_date ? { bulletin_date: summary.bulletin_date } : {}), screen_version: version, status: s.status, reasons: s.reasons ?? [],
                        permitted_category: s.permitted_category ?? s.bucket ?? null, screened_at: s.screened_at ?? screenedAt };
         const have = parseJson(r.eligibility_screens, null);
         const haveRec = Array.isArray(have) ? have.find((x: any) => x?.regime === next.regime) : null;
-        if (haveRec && norm(haveRec) === norm(next)) continue;
-        const others = Array.isArray(have) ? have.filter((x: any) => x?.regime !== next.regime) : [];
+        const hasOld = !!superseded && Array.isArray(have) && have.some((x: any) => x?.regime === superseded);
+        if (haveRec && norm(haveRec) === norm(next) && !hasOld) continue;
+        const others = Array.isArray(have) ? have.filter((x: any) => x?.regime !== next.regime && x?.regime !== superseded) : [];
         stmts.push(env.DB.prepare('UPDATE markets SET eligibility_screens = ?, row_changed_at = ? WHERE market_id = ?').bind(JSON.stringify([...others, next]), new Date().toISOString(), r.market_id));
       }
     }

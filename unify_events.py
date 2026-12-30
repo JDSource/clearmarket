@@ -24,7 +24,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from enhance import llm_call, LLM_MODEL_HAIKU
 
-RAW = Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04"
+# Universe pull to read. Override with CM_UNIVERSE_DIR for a newer pull.
+RAW = Path(__import__("os").environ.get("CM_UNIVERSE_DIR") or Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04")
 ROOT = Path(__file__).parent
 CATEGORY = sys.argv[1] if len(sys.argv) > 1 else "crypto"
 

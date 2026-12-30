@@ -26,7 +26,7 @@ const jsonLd = {
 ---
 <Site
   title="Eligibility Screens · ClearMarket"
-  description="Which prediction-market contracts clear which distribution rule-sets. First regime live: CIRO 26-0076 (Canadian dealer distribution). Screening data, not a compliance opinion."
+  description="Which prediction-market contracts clear which distribution rule-sets. Live: CIRO 26-0215 (Canadian dealer distribution). Screening data, not a compliance opinion."
   canonical={canonicalURL}
 >
   <script type="application/ld+json" set:html={JSON.stringify(jsonLd)} slot="head" />
@@ -47,15 +47,15 @@ const jsonLd = {
       <table class="scr-table">
         <thead><tr><th>regime</th><th>scope</th><th>status</th><th>screen</th></tr></thead>
         <tbody>
-          <tr data-regime="ciro-26-0076">
-            <td class="scr-mono"><a href="/screens/ciro-26-0076/">ciro-26-0076</a></td>
-            <td>Canadian dealer distribution of event contracts — CIRO Administrative Bulletin 26-0076 / IDPC Rule 2246(2)</td>
+          <tr data-regime="ciro-26-0215">
+            <td class="scr-mono"><a href="/screens/ciro-26-0215/">ciro-26-0215</a></td>
+            <td>Canadian dealer distribution of event contracts — CIRO Administrative Bulletin 26-0215 / IDPC Rule 2246(2)</td>
             <td class="scr-mono"><span class="scr-live">&#9679; LIVE</span></td>
             <td class="scr-mono">
               {ciro
                 ? `${ciro.funnel.eligible.toLocaleString('en-US')} eligible · ${ciro.funnel.review.toLocaleString('en-US')} review · ${ciro.funnel.not_eligible.toLocaleString('en-US')} not_eligible`
                 : '—'}
-              {ciro && <span class="scr-fmt"> · <a href="/screens/ciro-26-0076.json">JSON</a> · <a href="/screens/ciro-26-0076.csv">CSV</a></span>}
+              {ciro && <span class="scr-fmt"> · <a href="/screens/ciro-26-0215.json">JSON</a> · <a href="/screens/ciro-26-0215.csv">CSV</a></span>}
             </td>
           </tr>
           <tr data-regime="cftc-pending">
