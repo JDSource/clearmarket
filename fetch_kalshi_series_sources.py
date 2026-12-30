@@ -33,7 +33,8 @@ from pathlib import Path
 
 import requests
 
-UNIV  = Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04"
+# Universe pull to read. Override with CM_UNIVERSE_DIR for a newer pull.
+UNIV  = Path(__import__("os").environ.get("CM_UNIVERSE_DIR") or Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04")
 CACHE = Path(__file__).parent / ".kalshi-series-cache"
 BASE  = "https://api.elections.kalshi.com/trade-api/v2"
 H     = {"User-Agent": "clearmarket/0.1"}

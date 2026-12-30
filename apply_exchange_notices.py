@@ -47,7 +47,8 @@ from pathlib import Path
 
 ROOT   = Path(__file__).parent
 BUNDLE = ROOT / "web/data/universe-enriched-linked.json"
-UNIV   = Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04"
+# Universe pull to read. Override with CM_UNIVERSE_DIR for a newer pull.
+UNIV   = Path(__import__("os").environ.get("CM_UNIVERSE_DIR") or Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04")
 SRCS   = UNIV / "series-sources.json"
 BACKUP = ROOT / f"web/data/universe-enriched-linked.pre-notices-{date.today().isoformat()}-bak.json"
 DRY    = "--dry" in sys.argv

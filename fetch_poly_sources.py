@@ -28,7 +28,8 @@ import re
 import sys
 from pathlib import Path
 
-UNIV   = Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04"
+# Universe pull to read. Override with CM_UNIVERSE_DIR for a newer pull.
+UNIV   = Path(__import__("os").environ.get("CM_UNIVERSE_DIR") or Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04")
 URL_RE = re.compile(r'https?://[^\s\)\]\}"\'<>]+')
 
 # Bare domains cited without a scheme. Tight TLD list to avoid prose false-positives;

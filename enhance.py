@@ -66,6 +66,21 @@ def _stats(model: str) -> dict:
     return _llm_stats[model]
 
 
+def _log_llm_usage() -> None:
+    """Append this process's paid-call totals to CM_LLM_USAGE_LOG (one JSON line), so the
+    steps that do not print a cost summary (unify, link, canon) are still measured."""
+    path = os.getenv("CM_LLM_USAGE_LOG")
+    if not path or not any(s["calls"] for s in _llm_stats.values()):
+        return
+    import json as _json, sys as _sys
+    with open(path, "a") as f:
+        f.write(_json.dumps({"argv": _sys.argv, "stats": _llm_stats}) + "\n")
+
+
+import atexit as _atexit
+_atexit.register(_log_llm_usage)
+
+
 def llm_call(prompt: str, system: str = "", max_tokens: int = 300,
              model: str = LLM_MODEL_HAIKU, validate=None) -> str:
     """Cached Anthropic call. Returns generated text. Model selectable per-call.
