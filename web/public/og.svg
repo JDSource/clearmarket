@@ -8,8 +8,8 @@
     <text x="64" y="32" font-family="Menlo, Monaco, monospace" font-size="26" font-weight="600" fill="#76b8ff" letter-spacing="1">ClearMarket</text>
   </g>
   <!-- headline -->
-  <text x="80" y="290" font-family="Menlo, Monaco, monospace" font-size="64" font-weight="700" fill="#e6e8eb">the reference layer for</text>
-  <text x="80" y="372" font-family="Menlo, Monaco, monospace" font-size="64" font-weight="700" fill="#e6e8eb">prediction markets.</text>
+  <text x="80" y="290" font-family="Menlo, Monaco, monospace" font-size="56" font-weight="700" fill="#e6e8eb">structured reference data for</text>
+  <text x="80" y="364" font-family="Menlo, Monaco, monospace" font-size="56" font-weight="700" fill="#e6e8eb">prediction markets.</text>
   <!-- subline -->
   <text x="80" y="446" font-family="Menlo, Monaco, monospace" font-size="28" fill="#76b8ff">Read by desks. Queried by agents.</text>
   <!-- lede -->

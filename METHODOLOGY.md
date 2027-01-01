@@ -164,7 +164,11 @@ subjective-consensus share on Polymarket) is the signal the venues themselves do
 ## 4. Editorial enrichment
 
 On top of the verified-source layer, ClearMarket adds editorial fields (`editorial_notes`,
-`underlying_reference`, `tags`, canonical question) drafted by an LLM and tagged `editorial`. These
+`underlying_reference`, `tags`, `title_normalized`) drafted by an LLM and tagged `editorial`. These
 *interpret and gloss* the verified data — e.g. naming the authoritative publisher (S&P Dow Jones
 Indices) where a venue cites only a placeholder (Google Finance) — but never serve as the source of
 record. Enrichment is per-event (shared across a market's strike ladder), not per-strike.
+
+An event's `question` is the venue's own title, unchanged. The model-written restatement of that
+title is served separately as `title_normalized` and is searchable; it never replaces the venue's
+wording.
