@@ -22,6 +22,7 @@ import json, re, sys
 from collections import defaultdict
 from pathlib import Path
 from canon_extract import canon_entity, canon_event, canon_horizon, claim_sig
+from link_rules import apply_link_rules
 
 ROOT = Path(__file__).parent
 BUNDLE = ROOT / "web/data/universe-enriched-linked.json"
@@ -110,15 +111,13 @@ def main():
 
     # 3b. derive also_on: the SAME question (question_id) priced on OTHER venues.
     #     null when the question is unique to its venue. [{venue, market_id, price}]
+    #     link_rules removes identifiers shared by outcomes of one event, then marks each
+    #     remaining link as related or, under fixed rules, as the same contract.
+    print("link rules:", apply_link_rules(bundle))
     by_qid = defaultdict(list)
     for m in bundle["markets"]:
         if m.get("question_id"):
             by_qid[m["question_id"]].append(m)
-    for group in by_qid.values():
-        for m in group:
-            others = [{"venue": o["platform"], "market_id": o["market_id"], "price": o.get("last_price")}
-                      for o in group if o["platform"] != m["platform"]]
-            m["also_on"] = others or None
 
     # 4. build cross-venue pair groups (both venues under one canonical question)
     pairs = []

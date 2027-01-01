@@ -81,6 +81,29 @@ import atexit as _atexit
 _atexit.register(_log_llm_usage)
 
 
+# Prompt text that was corrected after outputs were cached under the old wording. A cache miss
+# under the new text falls back to the entry stored under the old text, so correcting a prompt
+# does not force every already-enriched event to be paid for again. New events use the new text.
+_LEGACY_PROMPT_TEXT = [
+    ('When referring to market dates, use the year stated in the provided question or description; never substitute a different year. ',
+     "Today's date is April 23, 2026. When referring to market dates, use the year from the provided question or description; do not drift to earlier years. "),
+    ("Year tags must use the market's actual resolution year, as given in the prompt. ",
+     "Today's date is April 23, 2026. Year tags should reflect the market's actual resolution year, not an earlier year. "),
+]
+
+
+def _json_object_ok(text: str) -> bool:
+    """A response that should contain a JSON object does."""
+    import json as _j, re as _r
+    m = _r.search(r"\{.*\}", text or "", _r.S)
+    if not m:
+        return False
+    try:
+        return isinstance(_j.loads(m.group(0)), dict)
+    except Exception:
+        return False
+
+
 def llm_call(prompt: str, system: str = "", max_tokens: int = 300,
              model: str = LLM_MODEL_HAIKU, validate=None) -> str:
     """Cached Anthropic call. Returns generated text. Model selectable per-call.
@@ -91,6 +114,18 @@ def llm_call(prompt: str, system: str = "", max_tokens: int = 300,
         f"{model}|{max_tokens}|{system}|{prompt}".encode()
     ).hexdigest()[:24]
     cache_path = LLM_CACHE / f"{cache_key}.txt"
+    if validate is None:
+        validate = lambda t: bool((t or "").strip())   # never store or reuse an empty response
+    if not cache_path.exists():
+        for new_text, old_text in _LEGACY_PROMPT_TEXT:
+            if new_text in system:
+                legacy = hashlib.sha256(
+                    f"{model}|{max_tokens}|{system.replace(new_text, old_text)}|{prompt}".encode()
+                ).hexdigest()[:24]
+                legacy_path = LLM_CACHE / f"{legacy}.txt"
+                if legacy_path.exists():
+                    cache_path = legacy_path
+                    break
     if cache_path.exists():
         cached = cache_path.read_text().strip()
         if validate is None or validate(cached):
@@ -882,7 +917,7 @@ def populate_derived(events, markets, marks):
 # -----------------------------------------------------------------
 
 _EDITORIAL_PROSE_RULES = (
-    "Today's date is April 23, 2026. When referring to market dates, use the year from the provided question or description; do not drift to earlier years. "
+    "When referring to market dates, use the year stated in the provided question or description; never substitute a different year. "
     "Do NOT use internal enum values in prose (e.g., write 'UMA Optimistic Oracle' not 'uma_oracle'; 'Kalshi staff determination' not 'kalshi_staff'). "
     "For index or data-product markets, name the authoritative calculator or publisher as the real source (e.g., 'S&P Dow Jones Indices' for the S&P 500; 'Federal Reserve Board of Governors' for fed funds), not platform-shorthand references (e.g., 'Google Finance'). "
     "Platform-named shorthand is a secondary distribution channel, not the authoritative source."
@@ -1040,7 +1075,7 @@ def llm_tags(event: dict, event_markets: list) -> list:
         "You generate 4-6 tags for a prediction market event. Format: lowercase-hyphenated strings. "
         "Mix thematic family tags, attribute tags (mechanism/structure), and entity-specific tags. "
         "Return ONLY a JSON array of strings. No preamble, no prose. "
-        "Today's date is April 23, 2026. Year tags should reflect the market's actual resolution year, not an earlier year. "
+        "Year tags must use the market's actual resolution year, as given in the prompt. "
         "Avoid tags that restate an enum value (e.g., 'uma-subjective' is fine as a characterizing tag; 'uma_oracle' is not)."
     )
     example = (event_markets[0].get("question_raw") if event_markets else "") or ""
@@ -1186,7 +1221,7 @@ def llm_rcg_factors(event: dict, event_markets: list) -> dict | None:
         src_desc = rep.get("resolution_source") or "none / subjective"
     commitment = rep.get("source_commitment_subtype")
     user = (
-        f"Question: {event.get('question')}\n"
+        f"Question: {event.get('title_normalized') or event.get('question')}\n"
         f"Category: {event.get('category')}\n"
         f"Resolution source(s): {src_desc}\n"
         + (f"Source commitment (pre-judged): {commitment}\n" if commitment else "")

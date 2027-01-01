@@ -120,7 +120,7 @@ function chunkBySize(rows, prefix, suffix = '') {
 }
 
 const eRows = events.map((e) => `(${[
-  q(e.event_id), q(e.slug), q(e.question), q(e.category), json(e.tags),
+  q(e.event_id), q(e.slug), q(e.question), q(e.title_normalized ?? null), q(e.category), json(e.tags),
   q(e.primary_market_id), q(e.event_type ?? 'BINARY'), json(e.ladder_distribution ?? null),
   json(e.catalyst_types ?? []), json(e.catalyst_dates ?? []), q(e.venue), q(e.editorial_notes),
   q(e.bundle_type), q(e.resolution_reference), json(e.rcg_factors ?? null),
@@ -175,7 +175,7 @@ if (SEED_RESLOG) try {
 
 // ---- upsert column contracts ------------------------------------------
 // Column order here MUST match the eRows / mRows value builders above.
-const EVENT_COLS = ['event_id','slug','question','category','tags','primary_market_id','event_type','ladder_distribution','catalyst_types','catalyst_dates','venue','editorial_notes','bundle_type','resolution_reference','rcg_factors','is_demo','published','created_at','updated_at','bundle_vintage'];
+const EVENT_COLS = ['event_id','slug','question','title_normalized','category','tags','primary_market_id','event_type','ladder_distribution','catalyst_types','catalyst_dates','venue','editorial_notes','bundle_type','resolution_reference','rcg_factors','is_demo','published','created_at','updated_at','bundle_vintage'];
 const MARKET_COLS = ['market_id','event_id','platform','platform_market_id','question_raw','description_raw','contract_type','settlement_currency','underlying_reference','group_item_title','close_at','resolve_at','status','resolution_rules_raw','arbitration_model','resolution_proposer','resolution_source','source_citation','resolution_source_type','resolution_source_quality','source_commitment','source_commitment_subtype','source_of_record','resolution_source_list','source_status','source_mechanism','source_hedge_text','resolution_clarity_grade','rcg_score','rcg_caps','rcg_applied_factors','rcg','last_price','volume_24h_usd','volume_total_usd','settlement_style','direction','threshold','question_id','also_on','tags','eligibility_screens','bundle_vintage','row_changed_at'];
 // Production-owned state on markets: a reload must never overwrite these on an existing row.
 // (They are still INSERTed for brand-new markets, which have no production state yet.)

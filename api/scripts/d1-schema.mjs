@@ -7,7 +7,8 @@ export const SCHEMA_SQL = `-- ClearMarket D1 schema (defined in scripts/d1-schem
 CREATE TABLE IF NOT EXISTS events (
   event_id TEXT PRIMARY KEY,
   slug TEXT UNIQUE NOT NULL,
-  question TEXT NOT NULL,
+  question TEXT NOT NULL,            -- the venue's own event title
+  title_normalized TEXT,             -- earlier model-rewritten title, kept for search; NULL when none
   category TEXT NOT NULL,
   tags TEXT,
   primary_market_id TEXT,

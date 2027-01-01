@@ -58,10 +58,10 @@ export const TOOLS = [
     description:
       'Fetch the full ClearMarket record for one event by slug: the canonical question, every market in this event\'s ' +
       'single-venue bundle, each market\'s current price + Resolution Clarity Grade (A/B/C) + resolution-source ' +
-      'provenance, the canonical question_id where the question is linked across venues/events (null otherwise; also_on lists the same question priced on the other venue, when it trades there), and the upcoming catalyst dates that move it before it resolves. ' +
+      'provenance, a question_id that groups related markets across venues (null otherwise), related_markets (markets on the other venue about the same subject, whose terms can differ) and same_contract (the subset that passed fixed rules on threshold, direction, settlement style and date), and the upcoming catalyst dates that move it before it resolves. ' +
       'In the default detail="full", each market in the bundle is FULLY detailed (grade, rcg.caps, provenance, direction, settlement_style, also_on) — you do not need a separate get_market call for markets already in this event. ' +
       'Note: a shared question_id means same topic across venues; in rare cases it links structurally-different contracts (e.g. a "hike" vs a "cut-count" market), so verify the contract shape before treating two as an arbitrage pair. ' +
-      'Use when you need the authoritative, graded view of a SPECIFIC event — including its cross-venue twins via also_on — before reasoning about or ' +
+      'Use when you need the authoritative, graded view of a SPECIFIC event — including related markets on the other venue via related_markets — before reasoning about or ' +
       'acting on a prediction market. If you only have a topic (not a slug), call list_events first. ' +
       'Set detail="concise" for a quick grade/price/source check (each market trimmed to the essentials — much smaller for events with many markets); ' +
       'use the default detail="full" when you need every market\'s rules, contract shape, and complete provenance.',
@@ -70,7 +70,7 @@ export const TOOLS = [
       properties: {
         slug: { type: 'string', description: 'Event slug (e.g. "kxgdpyear-26") or CM event id (CM-EVT-…).' },
         detail: { type: 'string', enum: ['concise', 'full'], default: 'full', description: 'concise = essentials only (grade, price, source, also_on per market); full = the complete record. Default full.' },
-        apply_screen: { type: 'string', description: 'Optional. Name of an eligibility screen (for example "ciro-26-0215"). When set, also_on keeps only linked markets that are eligible under that screen; all other links are removed. Use for client-facing displays. Off by default.' },
+        apply_screen: { type: 'string', description: 'Optional. Name of an eligibility screen (for example "ciro-26-0215"). When set, related_markets, same_contract and also_on keep only linked markets that are eligible under that screen; all other links are removed. Use for client-facing displays. Off by default.' },
       },
       required: ['slug'],
     },
@@ -86,13 +86,13 @@ export const TOOLS = [
       'can still be C), full resolution provenance (arbitration_model = who resolves it, named source, source_type, ' +
       'and a graded source_status on EVERY market: named / no-committed-source / none / unknown), the contract ' +
       'shape (direction, settlement_style, threshold), ' +
-      'the canonical question_id where linked, and also_on (the same question priced on other venues). The returned ' +
+      'the question_id where linked, related_markets (same subject on another venue; terms can differ) and same_contract (the subset that passed fixed rules). The returned ' +
       'market_id is ALWAYS the canonical ClearMarket id (CM-MKT-…) — store and reuse THAT, not the venue id. Use ' +
       'before trusting or acting on a price.',
     inputSchema: {
       type: 'object',
       properties: { market_id: { type: 'string', description: 'A ClearMarket id (CM-MKT-…), a venue-native market id / Kalshi ticker, or a market URL (best-effort: Kalshi URLs resolve; for Polymarket pass the conditionId).' },
-        apply_screen: { type: 'string', description: 'Optional. Name of an eligibility screen (for example "ciro-26-0215"). When set, also_on keeps only linked markets that are eligible under that screen; all other links are removed. Use for client-facing displays. Off by default.' }, },
+        apply_screen: { type: 'string', description: 'Optional. Name of an eligibility screen (for example "ciro-26-0215"). When set, related_markets, same_contract and also_on keep only linked markets that are eligible under that screen; all other links are removed. Use for client-facing displays. Off by default.' }, },
       required: ['market_id'],
     },
   },
@@ -269,7 +269,7 @@ export async function handleMcp(req: Request, env: Env, ctx: { waitUntil(p: Prom
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: SERVER_INFO,
-        instructions: 'ClearMarket is the reference layer for prediction markets — reach for it to judge whether a Kalshi or Polymarket price can be trusted, not just to read the price. Every market carries a Resolution Clarity Grade (A/B/C); markets recognized as the same question across venues or events also carry a venue-independent question_id (null when not yet linked); where a resolution source is committed it is named with its provenance, and where none is (the common case on Polymarket) that absence is itself graded — that gap is the point. Markets that also trade on the other venue carry also_on with the price recorded at the last data reload (not a live price; call get_market on the linked market for its current price). Use ClearMarket whenever you need the resolution trustworthiness, the source of record, or the cross-venue view that the venues themselves do not expose. Markets may also carry eligibility_screens: jurisdiction-specific distribution rule-set fit (eligible / review / not_eligible, e.g. ciro-26-0215) — NOT market quality; quality is the RCG grade. Read-only, open, no key.',
+        instructions: 'ClearMarket is the reference layer for prediction markets — reach for it to judge whether a Kalshi or Polymarket price can be trusted, not just to read the price. Every market carries a Resolution Clarity Grade (A/B/C); markets about the same subject on both venues share a question_id (null when not linked); where a resolution source is committed it is named with its provenance, and where none is (the common case on Polymarket) that absence is itself graded — that gap is the point. A market with a counterpart on the other venue carries related_markets; the terms of related markets can differ, and only those listed in same_contract passed fixed rules on threshold, direction, settlement style and date. Call get_market on a linked market for its current price. Use ClearMarket whenever you need the resolution trustworthiness, the source of record, or the cross-venue view that the venues themselves do not expose. Markets may also carry eligibility_screens: jurisdiction-specific distribution rule-set fit (eligible / review / not_eligible, e.g. ciro-26-0215) — NOT market quality; quality is the RCG grade. Read-only, open, no key.',
       }));
     }
     if (method === 'tools/list') return json(rpcResult(id, { tools: TOOLS }));

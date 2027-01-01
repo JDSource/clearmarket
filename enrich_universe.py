@@ -45,11 +45,29 @@ OUT_DIR      = Path.home() / "jeremy-os/outputs/clearmarket/samples-universe"
 RUN_AT       = datetime.now(timezone.utc).isoformat()
 
 
+_MISSING_MAPS: list = []
+
+
 def _load_map(p: Path) -> dict:
+    """Verified-source map. A missing or unreadable file used to load as empty, which lowered
+    every grade that depends on it without any error. The miss is now recorded, and
+    require_source_maps() stops an enrichment run unless CM_ALLOW_MISSING_SOURCES=1 is set on purpose.
+    (Importing this module, as the tests do, still works without the files.)"""
     try:
         return json.loads(p.read_text())
-    except Exception:
+    except Exception as e:
+        _MISSING_MAPS.append(f"{p} ({e})")
         return {}
+
+
+def require_source_maps() -> None:
+    if not _MISSING_MAPS:
+        return
+    if __import__("os").environ.get("CM_ALLOW_MISSING_SOURCES") == "1":
+        print(f"WARNING: source maps not loaded: {_MISSING_MAPS}; continuing because CM_ALLOW_MISSING_SOURCES=1", file=sys.stderr)
+        return
+    raise SystemExit("enrichment stopped: source map missing or unreadable: " + "; ".join(_MISSING_MAPS) +
+                     ". Run the source fetchers first, or set CM_ALLOW_MISSING_SOURCES=1 to continue without it.")
 
 # Verified-source maps (direct tier). Built by fetch_kalshi_series_sources.py + fetch_poly_sources.py.
 KALSHI_SRC = _load_map(UNIVERSE_DIR / "series-sources.json")  # series_ticker -> {sources, quality}
@@ -214,11 +232,13 @@ def build_cm_event(ev: dict, venue: str) -> tuple[dict, list[dict]]:
         "catalyst_dates":    [],
         "published":         True,
         "venue":             venue,
+        "venue_category":    ev.get("category") if venue == "kalshi" else None,   # the venue's own label, before mapping
         "editorial_notes":   E.EDITORIAL_STUB,
         "resolution_reference": E.EDITORIAL_STUB,   # generic subject-free event ontology (filled per-event below)
         "created_at":        RUN_AT,
         "updated_at":        RUN_AT,
-        "field_provenance":  {"question": {"source": "platform_api"}},  # lets canonical-question rewrite fire
+        "title_normalized":  None,
+        "field_provenance":  {"question": {"source": "platform_api"}},  # lets the normalized-title step run
     }
     _reconcile_ladder_dates(event, markets)   # Family-B: per-rung dates (runs even with LLM off)
     return event, markets
@@ -330,9 +350,11 @@ def enrich_event(event: dict, markets: list[dict], enabled: bool) -> None:
     except Exception as e:
         print(f"    tags failed for {event['event_id']}: {e}", file=sys.stderr)
     try:
+        # The venue's title stays the event title. The model's rewrite is kept beside it
+        # (search, and so the grading prompt below is unchanged for events graded earlier).
         q = E.llm_canonical_question(event, markets)
-        if q:
-            event["question"] = q
+        if q and q != event["question"]:
+            event["title_normalized"] = q
     except Exception as e:
         print(f"    question failed for {event['event_id']}: {e}", file=sys.stderr)
 
@@ -444,6 +466,7 @@ def _cost_summary(events_done: int, universe_total: int) -> None:
 # -----------------------------------------------------------------
 def main() -> None:
     from collections import defaultdict
+    require_source_maps()
     enabled = "--no-llm" not in sys.argv
     sample = per_cat = None
     if "--sample" in sys.argv:

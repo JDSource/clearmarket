@@ -27,6 +27,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This pr
 
 ---
 
+## Unreleased: venue titles, related markets, enrichment fixes
+
+### Changed
+- Event `question` is the venue's own event title. The earlier model-rewritten title moves to `title_normalized` and is still searched by `q`.
+- Markets that are outcomes of one event no longer share a `question_id`. About 1,670 markets lose a `question_id` that grouped different outcomes.
+- `question_id` is described as a grouping key for related markets, not as proof of an identical contract.
+- The cross-venue price-difference wire is suspended.
+
+### Added
+- Event `leading_outcome`: the outcome priced highest among the open markets of an event.
+- Market `related_markets` and `same_contract`. `also_on` keeps its shape for existing clients.
+- `apply_screen` also filters the two new link fields.
+
+### Fixed (pipeline)
+- A fixed date in two enrichment prompts; empty or malformed model replies being stored and reused; a missing source file being read as empty.
+
+---
+
 ## 2027-01-01: API description, tests, agent interface alignment
 
 ### Changed
