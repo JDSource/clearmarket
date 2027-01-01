@@ -106,7 +106,7 @@ def main() -> None:
     bundle = json.loads(path.read_text())
     print(json.dumps(apply_link_rules(bundle)))
     if "--write" in sys.argv:
-        path.write_text(json.dumps(bundle, indent=2, default=str))
+        path.write_text(json.dumps(bundle, separators=(",", ":"), default=str))   # compact: the upload limit is 300 MiB
         print(f"wrote {path}")
     else:
         print("report only; pass --write to change the file")

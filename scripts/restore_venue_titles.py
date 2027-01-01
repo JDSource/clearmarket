@@ -87,7 +87,7 @@ def main() -> None:
     if n["no_raw_title"]:
         print(f"  {n['no_raw_title']} events keep their current title (no raw venue title on disk)")
     if "--write" in sys.argv:
-        path.write_text(json.dumps(bundle, indent=2, default=str))
+        path.write_text(json.dumps(bundle, separators=(",", ":"), default=str))   # compact: the upload limit is 300 MiB
         print(f"wrote {path}")
     else:
         print("report only; pass --write to change the file")
