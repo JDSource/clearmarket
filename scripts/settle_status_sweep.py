@@ -68,6 +68,11 @@ def _get(url, params=None):
 def sweep_kalshi(markets, stats):
     for m in markets:
         data = _get(f"{KALSHI}/markets/{m['platform_market_id']}")
+        if data is None:
+            # Kalshi moves settled contracts to its archive address and answers 404 on the
+            # main one. Reading that 404 as "gone" left early-settled contracts (close date
+            # still in the future) open in the bundle: 1,207 found 2026-12-31.
+            data = _get(f"{KALSHI}/historical/markets/{m['platform_market_id']}")
         if data == "ERR":
             stats["errors"] += 1
             continue
@@ -85,6 +90,8 @@ def sweep_kalshi(markets, stats):
                 stats["gone_left"] += 1
             continue
         k = data.get("market") or data
+        if not m.get("open_at") and k.get("open_time"):
+            m["open_at"] = k["open_time"]   # listing time: the eligibility screen measures term from it
         vstatus = (k.get("status") or "").lower()
         result = (k.get("result") or "").lower()
         if vstatus in ("finalized", "settled") and result in ("yes", "no"):
@@ -102,8 +109,12 @@ def sweep_kalshi(markets, stats):
             m["status"] = "closed"
             stats["closed"] += 1
         else:  # active — fresh pull dropped it on volume/category, keep it live
+            # Kalshi now reports dollars (last_price_dollars); the cents field is gone.
+            lpd = k.get("last_price_dollars")
             lp = k.get("last_price")
-            if lp is not None:
+            if lpd is not None:
+                m["last_price"] = float(lpd)
+            elif lp is not None:
                 m["last_price"] = lp / 100.0
             stats["still_active"] += 1
         time.sleep(0.08)

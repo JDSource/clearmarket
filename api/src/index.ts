@@ -653,6 +653,27 @@ async function fetchJson(url: string, ua?: string, tries = 4): Promise<any> {
   throw new Error(`HTTP ${last?.status} from ${new URL(url).host}`);
 }
 
+// Polymarket lookup BY IDENTIFIER. Gamma's offset listing stops at offset 2,000 (HTTP 422), so paging the open
+// list silently covered under half the tracked contracts (found 2026-12-31: 4,117 of 8,679 per run, no error).
+// The full open list through the keyset endpoint is ~730 MB an hour; asking for exactly the tracked contracts
+// is ~55 MB. Gamma returns open markets by default and closed ones only with closed=true. Any refusal or
+// non-array body THROWS: a failed batch must never read as "these contracts are gone".
+const POLY_ID_BATCH = 90;   // 100 fits Gamma's URL limit, 200 returns 414; 90 leaves margin
+async function polyMarketsById(ids: string[], closed: boolean, each: (m: any) => void): Promise<number> {
+  let requests = 0;
+  for (let i = 0; i < ids.length; i += POLY_ID_BATCH) {
+    const u = new URL(`${POLY_GAMMA}/markets`);
+    u.searchParams.set('limit', String(POLY_ID_BATCH));
+    if (closed) u.searchParams.set('closed', 'true');
+    for (const id of ids.slice(i, i + POLY_ID_BATCH)) u.searchParams.append('condition_ids', id);
+    const b = await fetchJson(u.toString());
+    requests++;
+    if (!Array.isArray(b)) throw new Error('unexpected body from Gamma /markets: not an array (venue schema change?)');
+    for (const m of b) each(m);
+  }
+  return requests;
+}
+
 // Returns the set of platform_market_ids seen in the live OPEN venue feed this run (so the daily
 // reconcileStatus pass reuses the exact same snapshot) plus a per-venue ok flag: a venue whose fetch
 // FAILED must not be treated as "returned nothing" downstream (that would read as every market delisted).
@@ -733,35 +754,17 @@ async function refreshMarks(env: Env, runId: string): Promise<{ seenOpen: Set<st
     }
   } catch (e) { venueOk.kalshi = false; venueErr.kalshi = errStr(e); console.error('marks refresh: kalshi failed:', venueErr.kalshi); }
 
-  // Polymarket: paginate open Gamma events. A non-array FIRST page is a failure; a non-array later page is end-of-list.
+  // Polymarket: ask Gamma for exactly the tracked contracts (see polyMarketsById). A contract Gamma does not
+  // return as open is simply not stamped this hour; the daily reconcile decides what happened to it.
   try {
-    let offset = 0;
-    let hitCap = true;
-    for (let i = 0; i < 300; i++) {
-      const u = new URL(`${POLY_GAMMA}/events`);
-      u.searchParams.set('closed', 'false');
-      u.searchParams.set('limit', '100');
-      u.searchParams.set('offset', String(offset));
-      let b: any;
-      try { b = await fetchJson(u.toString()); }
-      catch (e) {
-        // Gamma returns 422 when offset passes its ceiling: that is the end of the list, not an outage.
-        if (offset > 0 && /HTTP 422/.test(errStr(e))) { hitCap = false; break; }
-        throw e;
-      }
-      if (!Array.isArray(b)) { if (offset === 0) throw new Error('unexpected body: not an array (venue schema change?)'); hitCap = false; break; }
-      for (const ev of b)
-        for (const m of ev.markets ?? [])
-          if (want.has(m.conditionId)) {
-            seenOpen.add(m.conditionId);
-            if (m.lastTradePrice != null)
-              // Polymarket volumes are USD-native.
-              fresh.set(m.conditionId, { price: Number(m.lastTradePrice), v24: Number(m.volume24hr ?? 0), vtot: Number(m.volume ?? 0) });
-          }
-      offset += 100;
-      if (b.length < 100) { hitCap = false; break; }
-    }
-    if (hitCap) venueErr.polymarket = 'pagination cap hit — tail markets unrefreshed; raise cap';
+    const polyIds = [...want].filter(([, w]) => w.platform === 'polymarket').map(([pmid]) => pmid);
+    await polyMarketsById(polyIds, false, (m) => {
+      if (!m?.conditionId || m.closed === true || !want.has(m.conditionId)) return;
+      seenOpen.add(m.conditionId);
+      if (m.lastTradePrice != null)
+        // Polymarket volumes are USD-native.
+        fresh.set(m.conditionId, { price: Number(m.lastTradePrice), v24: Number(m.volume24hr ?? 0), vtot: Number(m.volume ?? 0) });
+    });
   } catch (e) { venueOk.polymarket = false; venueErr.polymarket = errStr(e); console.error('marks refresh: polymarket failed:', venueErr.polymarket); }
 
   // Writes. Movers: price+volume+both clocks. Seen-but-unchanged: last_checked_at only (batched IN lists).
@@ -861,7 +864,6 @@ async function snapshotDaily(env: Env, runId: string): Promise<void> {
 // cannot confirm is left open (only closed if its own close date has already passed). Reuses the open
 // set refreshMarks already pulled this run (zero extra open-feed subrequests, same snapshot).
 const RECONCILE_UTC_HOUR = 6;   // 06:00 UTC — low-traffic, before the 08:00 cm-signal wire run
-const SETTLE_WINDOW_DAYS = 14;  // recently-settled lookback; tolerates a few missed daily runs
 
 type RowLite = { market_id: string; event_id: string; platform: string };
 function resLogRow(env: Env, m: RowLite, eventType: string, fromV: string | null, toV: string,
@@ -903,51 +905,30 @@ async function reconcileStatus(env: Env, seenOpen: Set<string>, runId: string): 
     return s;
   };
   const settled = new Map<string, Settle>();
-  const cutoffMs = Date.now() - SETTLE_WINDOW_DAYS * 86_400_000;
 
   // A venue whose settled feed FAILS must not be read as "nothing settled": its unseen markets are skipped
   // this run (no reconciled_at stamp) and the failure is recorded on the run.
   const kalshiFeedOk = true; let polyFeedOk = true;
   // (Kalshi settled-feed pull removed 2026-09-18: unreachable from Workers, and Kalshi unseen markets are excluded above.)
 
-  // Polymarket closed events, newest-first by EVENT endDate. Record ONLY UMA-resolved markets: a closed
-  // event whose UMA outcome isn't final yet may still resolve, so we leave those 'open' to re-check next
-  // run rather than terminalize them. Stop at PAGE granularity on the event sort key — a still-recent
-  // multi-outcome event can nest an old eliminated sub-market, so a per-market endDate must never halt
-  // pagination (that silently truncated the feed ~1800 events short of the genuinely recent settlements).
-  let pOffset = 0;
-  let pStop = false;
-  try { for (let i = 0; i < 200 && !pStop; i++) {
-    const u = new URL(`${POLY_GAMMA}/events`);
-    u.searchParams.set('closed', 'true');
-    u.searchParams.set('limit', '100');
-    u.searchParams.set('offset', String(pOffset));
-    u.searchParams.set('order', 'endDate');
-    u.searchParams.set('ascending', 'false');
-    let b: any;
-    try { b = await fetchJson(u.toString()); }
-    catch (e) { if (pOffset > 0 && /HTTP 422/.test(errStr(e))) break; throw e; }   // Gamma 422 past page 1 = end of list
-    if (!Array.isArray(b) || !b.length) break;
-    let pageMaxEnd = NaN;
-    for (const ev of b) {
-      const evEnd = ev.endDate ? Date.parse(ev.endDate) : NaN;
-      if (Number.isFinite(evEnd)) pageMaxEnd = Number.isFinite(pageMaxEnd) ? Math.max(pageMaxEnd, evEnd) : evEnd;
-      for (const m of ev.markets ?? []) {
-        if (!m.conditionId) continue;
-        if (String(m.umaResolutionStatus ?? '').toLowerCase() !== 'resolved') continue; // not final -> leave open
-        let price: number | null = null;
-        if (m.outcomePrices != null) {
-          try {
-            const p = typeof m.outcomePrices === 'string' ? JSON.parse(m.outcomePrices) : m.outcomePrices;
-            if (Array.isArray(p) && p.length) price = Number(p[0]);
-          } catch { /* unparseable -> leave null, handled as PENDING below */ }
-        }
-        settled.set(m.conditionId, { resolved: true, price, closeTime: m.endDate ?? null, settleTime: normCt(m.closedTime) });
+  // Polymarket: ask Gamma directly for the unseen contracts with closed=true (was: paging the closed-events
+  // feed by offset inside a 14-day window, which shares the offset ceiling and missed anything settled earlier).
+  // Record ONLY UMA-resolved markets: a closed market whose UMA outcome isn't final yet may still resolve, so
+  // it stays 'open' to be re-checked next run rather than terminalized.
+  try {
+    await polyMarketsById(unseen.map((m) => m.platform_market_id), true, (m) => {
+      if (!m?.conditionId) return;
+      if (String(m.umaResolutionStatus ?? '').toLowerCase() !== 'resolved') return; // not final -> leave open
+      let price: number | null = null;
+      if (m.outcomePrices != null) {
+        try {
+          const p = typeof m.outcomePrices === 'string' ? JSON.parse(m.outcomePrices) : m.outcomePrices;
+          if (Array.isArray(p) && p.length) price = Number(p[0]);
+        } catch { /* unparseable -> leave null, handled as PENDING below */ }
       }
-    }
-    pOffset += 100;
-    if (Number.isFinite(pageMaxEnd) && pageMaxEnd < cutoffMs) pStop = true; // whole page older than the window
-  } } catch (e) { polyFeedOk = false; console.error('reconcile: polymarket closed feed failed:', errStr(e)); }
+      settled.set(m.conditionId, { resolved: true, price, closeTime: m.endDate ?? null, settleTime: normCt(m.closedTime) });
+    });
+  } catch (e) { polyFeedOk = false; console.error('reconcile: polymarket closed lookup failed:', errStr(e)); }
 
   const nowIso = new Date().toISOString();
   const stmts: D1PreparedStatement[] = [];
