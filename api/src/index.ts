@@ -360,8 +360,9 @@ async function authenticate(env: Env, req: Request, url: URL): Promise<Auth | Re
 }
 
 // ---- handlers ----------------------------------------------------------
-async function listEvents(env: Env, url: URL, auth: Auth): Promise<Response> {
-  const p = url.searchParams;
+// ONE event-list query for every surface. REST (/v1/events) and the MCP list_events tool both call
+// this, so filters, ordering (active first) and the fields on each row cannot drift apart.
+export async function queryEventList(env: Env, p: { get: (k: string) => string | null }): Promise<{ count: number; total: number; limit: number; offset: number; notices: Record<string, unknown>; events: any[] }> {
   const where: string[] = ['e.published = 1'];
   const args: unknown[] = [];
   // "live" = has at least one market still open (resolve/close in the future or unknown). Used to
@@ -416,7 +417,7 @@ async function listEvents(env: Env, url: URL, auth: Auth): Promise<Response> {
   const sql = `SELECT *, (${liveExpr}) AS is_live FROM events e WHERE ${where.join(' AND ')} ORDER BY is_live DESC, e.updated_at DESC LIMIT ? OFFSET ?`;
   const { results: evs } = await env.DB.prepare(sql).bind(...args, limit, offset).all<any>();
 
-  if (!evs.length) return json({ count: 0, total, limit, offset, keyed: auth.keyed, ...notices, _notice: NOTICE, events: [] });
+  if (!evs.length) return { count: 0, total, limit, offset, notices, events: [] };
 
   // pull markets for this page in one query
   const ids = evs.map((e) => e.event_id);
@@ -429,16 +430,12 @@ async function listEvents(env: Env, url: URL, auth: Auth): Promise<Response> {
 
   const out = evs.map((e) => ({ ...eventSummary(e, byEvent.get(e.event_id) ?? []), resolved: !e.is_live }));
 
-  return json({
-    count: out.length,
-    total,
-    limit,
-    offset,
-    keyed: auth.keyed,
-    ...notices,
-    _notice: NOTICE,
-    events: out,
-  });
+  return { count: out.length, total, limit, offset, notices, events: out };
+}
+
+async function listEvents(env: Env, url: URL, auth: Auth): Promise<Response> {
+  const r = await queryEventList(env, url.searchParams);
+  return json({ count: r.count, total: r.total, limit: r.limit, offset: r.offset, keyed: auth.keyed, ...r.notices, _notice: NOTICE, events: r.events });
 }
 
 async function getEvent(env: Env, slug: string, auth: Auth, detail: string = 'full', applyScreenRegime: string | null = null): Promise<Response> {

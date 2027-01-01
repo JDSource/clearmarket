@@ -7,6 +7,13 @@
     "deploy": "wrangler deploy",
     "seed:local": "wrangler d1 execute clearmarket --local --file=seed/schema.sql -y && wrangler d1 execute clearmarket --local --file=seed/seed.sql -y",
     "seed:remote": "wrangler d1 execute clearmarket --remote --file=seed/schema.sql -y && wrangler d1 execute clearmarket --remote --file=seed/seed.sql -y",
-    "export": "node scripts/export-d1.mjs"
+    "export": "node scripts/export-d1.mjs",
+    "typecheck": "tsc --noEmit -p .",
+    "test": "node --test tests/contract.test.mjs"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261229.1",
+    "ajv": "^8.21.0",
+    "typescript": "^7.1.2"
   }
 }

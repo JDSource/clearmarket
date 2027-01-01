@@ -14,7 +14,7 @@
  * These are solid drafts pending the copy-optimization pass.
  */
 import { CONTRACT_VERSION } from './openapi';
-import { Env, num, parseJson, marketOut, marketConcise, findMarketRow, filterLinksByScreen, eventSummary, loadCalendar, windowCatalysts, logCall, provenance, NOTICE } from './index';
+import { Env, num, parseJson, marketOut, marketConcise, findMarketRow, filterLinksByScreen, queryEventList, eventSummary, loadCalendar, windowCatalysts, logCall, provenance, NOTICE } from './index';
 
 export const PROTOCOL_VERSION = '2025-06-18';
 export const SERVER_INFO = { name: 'clearmarket', version: CONTRACT_VERSION };
@@ -38,7 +38,7 @@ export const TOOLS = [
       'Grade, or free-text `q`. `q` is token-AND across question + tags, so SHORT KEYWORD queries match best ' +
       '("microstrategy bitcoin", "fed rate") — natural-language phrases often return nothing. Returns compact ' +
       'graded summaries: slug, question, venues_covered, primary grade, rcg_score (0-100, for ranking clarity), ' +
-      'last_price, and status (open / resolved). Start here when you have a topic but not a slug; then call ' +
+      'last_price, status (open / resolved) of the primary market, and resolved (true when the event has no open market). Pass status="active" to list only events that still have an open market. Start here when you have a topic but not a slug; then call ' +
       'get_event for the full graded record. Categories: ' + CATEGORIES.join(', ') + '.',
     inputSchema: {
       type: 'object',
@@ -47,6 +47,7 @@ export const TOOLS = [
         category: { type: 'string', enum: CATEGORIES },
         platform: { type: 'string', enum: ['kalshi', 'polymarket'] },
         grade: { type: 'string', enum: ['A', 'B', 'C'], description: 'Resolution Clarity Grade of the primary market.' },
+        status: { type: 'string', enum: ['all', 'active', 'resolved'], default: 'all', description: 'active = the event has at least one open market; resolved = it has none. With "all", active events are listed first.' },
         limit: { type: 'integer', minimum: 1, maximum: 100, default: 50 },
         offset: { type: 'integer', minimum: 0, default: 0 },
       },
@@ -168,33 +169,9 @@ async function buildEvent(env: Env, slug: string, detail: string = 'full'): Prom
 }
 
 async function buildList(env: Env, p: Record<string, any>): Promise<any> {
-  const where = ['e.published = 1'];
-  const args: unknown[] = [];
-  if (p.category) { where.push('LOWER(e.category) = ?'); args.push(String(p.category).toLowerCase()); }
-  // platform + grade filter IN SQL (was post-pagination -> silently empty when the first page was
-  // one venue / no A-grades; an agent then wrongly concluded "no Polymarket / no A-grade data").
-  if (p.platform) { where.push('e.venue = ?'); args.push(String(p.platform).toLowerCase()); } // direct column, not a correlated EXISTS (which 500'd on the late-sorted Polymarket rows)
-  if (p.grade) { where.push('EXISTS (SELECT 1 FROM markets m WHERE m.market_id = e.primary_market_id AND m.resolution_clarity_grade = ?)'); args.push(String(p.grade).toUpperCase()); }
-  // q = token-AND across question + tags (was single contiguous-substring -> "us recession" -> []).
-  if (p.q) { for (const t of String(p.q).trim().split(/\s+/).filter(Boolean).slice(0, 6)) { where.push('(e.question LIKE ? OR e.tags LIKE ?)'); args.push(`%${t}%`, `%${t}%`); } }
-  const limit = Math.min(Math.max(Number(p.limit ?? 50) || 50, 1), 100); // D1 binds <=100 params (one per event in the markets query)
-  const offset = Math.max(Number(p.offset ?? 0) || 0, 0);
-  // total = full count under the filters (count below is just this page), so the agent knows the
-  // real universe size and when to stop paging instead of reading a 100-row page as "100 total".
-  const total = (await env.DB.prepare(`SELECT COUNT(*) AS n FROM events e WHERE ${where.join(' AND ')}`).bind(...args).first<{ n: number }>())?.n ?? 0;
-  const { results: evs } = await env.DB.prepare(
-    `SELECT * FROM events e WHERE ${where.join(' AND ')} ORDER BY e.updated_at DESC LIMIT ? OFFSET ?`
-  ).bind(...args, limit, offset).all<any>();
-  if (!evs.length) return { count: 0, total, limit, offset, events: [] };
-  const ids = evs.map((e) => e.event_id);
-  const ph = ids.map(() => '?').join(',');
-  const { results: mkts } = await env.DB.prepare(
-    `SELECT market_id, event_id, platform, last_price, last_updated_at, resolution_clarity_grade, rcg_score, status FROM markets WHERE event_id IN (${ph})`
-  ).bind(...ids).all<any>();
-  const byEvent = new Map<string, any[]>();
-  for (const m of mkts) (byEvent.get(m.event_id) ?? byEvent.set(m.event_id, []).get(m.event_id)!).push(m);
-  const out = evs.map((e) => eventSummary(e, byEvent.get(e.event_id) ?? []));
-  return { count: out.length, total, limit, offset, events: out };
+  // Same query as REST /v1/events (queryEventList): same filters, ordering and row fields.
+  const r = await queryEventList(env, { get: (k: string) => (p[k] === undefined || p[k] === null || p[k] === '' ? null : String(p[k])) });
+  return { count: r.count, total: r.total, limit: r.limit, offset: r.offset, ...r.notices, events: r.events };
 }
 
 async function buildMarket(env: Env, raw: string): Promise<any | null> {
@@ -292,7 +269,7 @@ export async function handleMcp(req: Request, env: Env, ctx: { waitUntil(p: Prom
         protocolVersion: PROTOCOL_VERSION,
         capabilities: { tools: {} },
         serverInfo: SERVER_INFO,
-        instructions: 'ClearMarket is the reference layer for prediction markets — reach for it to judge whether a Kalshi or Polymarket price can be trusted, not just to read the price. Every market carries a Resolution Clarity Grade (A/B/C); markets recognized as the same question across venues or events also carry a venue-independent question_id (null when not yet linked); where a resolution source is committed it is named with its provenance, and where none is (the common case on Polymarket) that absence is itself graded — that gap is the point. Markets that also trade on the other venue carry also_on with live prices. Use ClearMarket whenever you need the resolution trustworthiness, the source of record, or the cross-venue view that the venues themselves do not expose. Markets may also carry eligibility_screens: jurisdiction-specific distribution rule-set fit (eligible / review / not_eligible, e.g. ciro-26-0215) — NOT market quality; quality is the RCG grade. Read-only, open, no key.',
+        instructions: 'ClearMarket is the reference layer for prediction markets — reach for it to judge whether a Kalshi or Polymarket price can be trusted, not just to read the price. Every market carries a Resolution Clarity Grade (A/B/C); markets recognized as the same question across venues or events also carry a venue-independent question_id (null when not yet linked); where a resolution source is committed it is named with its provenance, and where none is (the common case on Polymarket) that absence is itself graded — that gap is the point. Markets that also trade on the other venue carry also_on with the price recorded at the last data reload (not a live price; call get_market on the linked market for its current price). Use ClearMarket whenever you need the resolution trustworthiness, the source of record, or the cross-venue view that the venues themselves do not expose. Markets may also carry eligibility_screens: jurisdiction-specific distribution rule-set fit (eligible / review / not_eligible, e.g. ciro-26-0215) — NOT market quality; quality is the RCG grade. Read-only, open, no key.',
       }));
     }
     if (method === 'tools/list') return json(rpcResult(id, { tools: TOOLS }));

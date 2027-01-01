@@ -91,7 +91,7 @@ async function answer(env: Env, text: string): Promise<any> {
   }
 
   // Id lookups missed (or none present) — search the remaining words, not the id tokens.
-  const residue = [cmEvt, cmMkt, cond, tick].reduce((s, c) => (c ? s.replace(new RegExp(c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ') : s), t);
+  const residue = [cmEvt, cmMkt, cond, tick].reduce<string>((s, c) => (c ? s.replace(new RegExp(c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi'), ' ') : s), t);
   const q = searchTokens(residue);
   if (!q) {
     return {

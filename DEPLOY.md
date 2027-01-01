@@ -139,3 +139,21 @@ curl -fsSL https://clearmarket.fyi/events/<slug>.json | python3 -m json.tool | h
 curl -fsSL https://api.clearmarket.fyi/health                                   # API up + counts
 ```
 (The IPv6-only apex isn't reachable from some sandboxes; the `clearmarket-1dg.pages.dev` mirror works for audits.)
+
+## Backup and restore of the live database
+
+The D1 database has point-in-time recovery built in (Cloudflare "Time Travel"). It is always on and needs no job. The database can be restored to any minute in the last 30 days on the Workers Paid plan, or the last 7 days on the Free plan.
+
+```
+cd api
+npx wrangler d1 time-travel info clearmarket --timestamp="2027-01-01T12:00:00+00:00"   # find the restore point
+npx wrangler d1 time-travel restore clearmarket --timestamp="2027-01-01T12:00:00+00:00" # overwrites the database in place
+```
+
+A restore overwrites the database and cancels queries in flight. It prints a bookmark that undoes the restore. Do it only with Jeremy's go-ahead.
+
+What this does not cover: anything older than the plan's window, and loss of the Cloudflare account itself. A full export (`wrangler d1 export clearmarket --remote`) gives a copy outside the database, but it blocks all requests while it runs and the database is about 730 MB, so it is not scheduled. If one is taken, it must go to a private location: the `api_keys` table holds registered addresses and keys, and the `cm-data` bucket is public.
+
+## Tests
+
+`cd api && npm run typecheck && npm test`. The tests start the Worker locally against a small database built from `scripts/d1-schema.mjs` and check every response against `/openapi.json`, including that the Worker returns no undeclared field, and that the MCP tools return the same data as REST. The same checks run on every pull request (`.github/workflows/ci.yml`). A new response field must be added to the served shapes in `src/openapi.ts` or the test fails.
