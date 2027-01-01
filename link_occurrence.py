@@ -17,7 +17,7 @@ import json, re, hashlib
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from enhance import llm_call, LLM_MODEL_HAIKU
+from enhance import llm_call, LLM_MODEL_HAIKU, _json_object_ok
 
 ROOT = Path(__file__).parent
 markets = json.loads((ROOT / "_unify_all.json").read_text())["markets"]
@@ -60,7 +60,7 @@ def adjudicate(ku):
               f'POLYMARKET CANDIDATES:\n{lines}\n\n'
               'Return JSON {"matches":[{"i":int,"confidence":"high"|"medium"|"low"}]} — only SAME specific claim.')
     try:
-        raw = llm_call(prompt, system=SYS, max_tokens=300, model=LLM_MODEL_HAIKU)
+        raw = llm_call(prompt, system=SYS, max_tokens=300, model=LLM_MODEL_HAIKU, validate=_json_object_ok)
         ms = json.loads(re.search(r"\{.*\}", raw, re.S).group(0)).get("matches", [])
         return [(ku, cands[m["i"]]) for m in ms
                 if m.get("confidence") in ("high", "medium") and isinstance(m.get("i"), int) and m["i"] < len(cands)]

@@ -644,7 +644,7 @@ def main():
                     "publisher": r["publisher"] or None,
                     "publisher_class": r["publisher_class"],
                     "publisher_basis": r["publisher_basis"],
-                    "venue_category_event": (ev or {}).get("category"),
+                    "venue_category_event": (ev or {}).get("venue_category") or (ev or {}).get("category"),
                     "venue_category_series": r.get("series_category_raw"),
                     "decided": r.get("decided"),
                 })

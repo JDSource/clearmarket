@@ -47,7 +47,7 @@ const NN = { type: ['number', 'null'] } as const;
 const STATUS = { type: 'string', enum: ['open', 'closed', 'resolved', 'delisted'] } as const;
 const PROVENANCE = { type: 'object', description: 'Attribution block; cite it when you republish.' } as const;
 const NOTICE_S = { type: 'object', description: 'Service notice. Additive; its shape does not change.' } as const;
-const SCREEN_PARAM = { name: 'apply_screen', in: 'query', description: 'Optional. Name of an eligibility screen (for example ciro-26-0215). When set, also_on keeps only linked markets that are eligible under that screen; other links are removed and the response carries _screen_applied_to_links. Off by default.', schema: { type: 'string' } } as const;
+const SCREEN_PARAM = { name: 'apply_screen', in: 'query', description: 'Optional. Name of an eligibility screen (for example ciro-26-0215). When set, related_markets, same_contract and also_on keep only linked markets that are eligible under that screen; other links are removed and the response carries _screen_applied_to_links. Off by default.', schema: { type: 'string' } } as const;
 
 const ELIGIBILITY_RECORD = {
   type: 'object',
@@ -70,7 +70,9 @@ const ELIGIBILITY_RECORD = {
   },
 } as const;
 
-const ALSO_ON = { type: ['array', 'null'], description: 'The same question on another venue, with the price at the last data reload (not a live price). null when there is none.', items: { type: 'object', properties: { venue: S, market_id: S, price: NN } } } as const;
+const RELATED_MARKETS = { type: ['array', 'null'], description: 'Markets on another venue about the same subject. The terms can differ (threshold, direction, date, settlement source), so compare the two contracts before treating their prices as comparable. Call the market endpoint for a current price. null when there is none.', items: { type: 'object', properties: { venue: S, market_id: S } } } as const;
+const SAME_CONTRACT = { type: ['array', 'null'], description: 'The subset of related_markets that passed fixed rules: economics or financials category, equal numeric threshold, same direction, same settlement style, settlement dates at most 7 days apart. The rules do not compare settlement sources. null when no linked market passed.', items: { type: 'object', properties: { venue: S, market_id: S } } } as const;
+const ALSO_ON = { type: ['array', 'null'], description: 'Earlier form of related_markets, kept for existing clients: the same list with the price at the last data reload (not a live price). Prefer related_markets and same_contract.', items: { type: 'object', properties: { venue: S, market_id: S, price: NN } } } as const;
 
 const MARKET_RESPONSE = {
   type: 'object',
@@ -101,8 +103,8 @@ const MARKET_RESPONSE = {
     price_as_of: { type: ['string', 'null'], description: 'Last time the price changed.' },
     volume_24h_usd: NN, volume_total_usd: NN,
     settlement_style: NS, direction: NS, threshold: NN,
-    question_id: { type: ['string', 'null'], description: 'Markets sharing it are treated as the same question.' },
-    also_on: ALSO_ON,
+    question_id: { type: ['string', 'null'], description: 'Grouping key for related markets across venues. Not a guarantee that two markets are the same contract; see same_contract.' },
+    related_markets: RELATED_MARKETS, same_contract: SAME_CONTRACT, also_on: ALSO_ON,
     tags: { type: 'array', items: S },
     eligibility_screens: { type: ['array', 'null'], items: ELIGIBILITY_RECORD },
     last_checked_at: { type: ['string', 'null'], description: 'Last time the hourly job confirmed the price against the venue. null = not confirmed since the last reload.' },
@@ -118,8 +120,14 @@ const MARKET_CONCISE = {
     market_id: S, platform: S, question: NS, last_price: NN, implied_probability: NN, price_as_of: NS, status: STATUS,
     rcg: { type: 'object', properties: { grade: { type: ['string', 'null'] }, score: NN } },
     resolution: { type: 'object', properties: { arbitration_model: NS, source: NS, source_status: S } },
-    question_id: NS, also_on: ALSO_ON, last_checked_at: NS,
+    question_id: NS, related_markets: RELATED_MARKETS, same_contract: SAME_CONTRACT, also_on: ALSO_ON, last_checked_at: NS,
   },
+} as const;
+
+const LEADING_OUTCOME = {
+  type: ['object', 'null'],
+  description: 'The outcome currently priced highest among the open markets of this event. null when the event has fewer than two open priced markets.',
+  properties: { market_id: S, label: NS, price: NN },
 } as const;
 
 const EVENT_SUMMARY = {
@@ -127,7 +135,8 @@ const EVENT_SUMMARY = {
   description: 'One row of the event list.',
   required: ['event_id', 'slug', 'question'],
   properties: {
-    event_id: S, slug: S, question: S, category: NS, event_type: S, tags: { type: 'array', items: S },
+    event_id: S, slug: S, question: { type: 'string', description: "The venue's own event title." }, title_normalized: { type: ['string', 'null'], description: 'An earlier model-rewritten title, kept for search. Not the venue wording.' }, leading_outcome: LEADING_OUTCOME,
+    category: NS, event_type: S, tags: { type: 'array', items: S },
     venues_covered: { type: 'array', items: S }, market_count: { type: 'integer' }, primary_market_id: NS,
     grade: NS, rcg_score: NN, last_price: NN, price_as_of: NS, last_checked_at: NS,
     status: { type: ['string', 'null'], description: 'Status of the primary market.' },
@@ -143,7 +152,8 @@ const EVENT_DETAIL = {
   required: ['event_id', 'slug', 'question', 'markets'],
   properties: {
     _notice: NOTICE_S, _screen_applied_to_links: S,
-    event_id: S, slug: S, question: S, category: NS, event_type: S,
+    event_id: S, slug: S, question: { type: 'string', description: "The venue's own event title." }, title_normalized: { type: ['string', 'null'], description: 'An earlier model-rewritten title, kept for search. Not the venue wording.' }, leading_outcome: LEADING_OUTCOME,
+    category: NS, event_type: S,
     ladder_distribution: { type: ['object', 'array', 'null'] },
     tags: { type: 'array', items: S }, catalyst_types: { type: 'array', items: S },
     catalyst_dates: { type: 'array', items: { type: 'object' } },

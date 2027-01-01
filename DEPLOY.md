@@ -157,3 +157,14 @@ What this does not cover: anything older than the plan's window, and loss of the
 ## Tests
 
 `cd api && npm run typecheck && npm test`. The tests start the Worker locally against a small database built from `scripts/d1-schema.mjs` and check every response against `/openapi.json`, including that the Worker returns no undeclared field, and that the MCP tools return the same data as REST. The same checks run on every pull request (`.github/workflows/ci.yml`). A new response field must be added to the served shapes in `src/openapi.ts` or the test fails.
+
+## Release order for the venue-title and link change (step 3)
+
+No full refresh and no model cost. The venue titles are restored from the raw venue pulls on disk.
+
+1. Database, additive and instant: `npx wrangler d1 execute clearmarket --remote --command "ALTER TABLE events ADD COLUMN title_normalized TEXT"`. The Worker in step 2 searches this column, so it must exist first.
+2. Deploy the Worker.
+3. Patch the live data file (fetch it from R2 first, keep a rollback copy): `python3 scripts/restore_venue_titles.py <file> --write`, then `python3 link_rules.py <file> --write`.
+4. Upload the patched file to R2, run the reload (Procedure B), rebuild and deploy the site.
+
+Each step needs Jeremy's go-ahead. Steps 1 and 2 change nothing a client sees until step 4.

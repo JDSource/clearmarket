@@ -17,7 +17,7 @@ import json, re, sys, hashlib
 from collections import defaultdict, Counter
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from enhance import llm_call, LLM_MODEL_HAIKU
+from enhance import llm_call, LLM_MODEL_HAIKU, _json_object_ok
 
 ROOT = Path(__file__).parent
 BUNDLE = ROOT / "web/data/universe-enriched-linked.json"
@@ -50,7 +50,7 @@ def extract_one(m):
     close = (m.get("resolve_at") or m.get("close_at") or "")[:10]
     user = f"QUESTION: {q}\nDESCRIPTION: {desc}\nCLOSE DATE: {close}"
     try:
-        raw = llm_call(user, system=SYS, max_tokens=200, model=LLM_MODEL_HAIKU)
+        raw = llm_call(user, system=SYS, max_tokens=200, model=LLM_MODEL_HAIKU, validate=_json_object_ok)
         j = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
         return {k: j.get(k) for k in ("entity", "event", "horizon", "polarity", "threshold", "settlement")}
     except Exception as e:
@@ -61,7 +61,7 @@ def load_registry():
 
 def extract_markets(markets, label):
     reg = load_registry()
-    todo = [m for m in markets if m["market_id"] not in reg]
+    todo = [m for m in markets if m["market_id"] not in reg or "_error" in reg[m["market_id"]]]   # a failed extraction is retried, not kept
     print(f"[{label}] {len(markets)} markets, {len(todo)} need extraction ({len(markets)-len(todo)} cached)")
     if todo:
         with ThreadPoolExecutor(max_workers=12) as ex:

@@ -22,7 +22,7 @@ import json, re, sys, hashlib
 from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from enhance import llm_call, LLM_MODEL_HAIKU
+from enhance import llm_call, LLM_MODEL_HAIKU, _json_object_ok
 
 # Universe pull to read. Override with CM_UNIVERSE_DIR for a newer pull.
 RAW = Path(__import__("os").environ.get("CM_UNIVERSE_DIR") or Path.home() / "jeremy-os/raw/clearmarket-universe-2026-08-04")
@@ -115,7 +115,7 @@ def llm_pass(ev, venue, market_lines, want_numeric):
               f'\n\nReturn JSON: {{"canonical_name": str, "shape": "ladder"|"independent_basket"|"categorical_winner", '
               f'"markets": [{{"i": int, {fields}}}]}}')
     try:
-        raw = llm_call(prompt, system=SYS, max_tokens=1200, model=LLM_MODEL_HAIKU)
+        raw = llm_call(prompt, system=SYS, max_tokens=1200, model=LLM_MODEL_HAIKU, validate=_json_object_ok)
         j = json.loads(re.search(r"\{.*\}", raw, re.S).group(0))
         by_i = {int(x["i"]): x for x in j.get("markets", []) if "i" in x}
         return j.get("canonical_name") or ev.get("title"), j.get("shape", "ladder"), by_i

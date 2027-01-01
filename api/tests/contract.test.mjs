@@ -96,9 +96,13 @@ test('the eligibility record carries the screen fields', async () => {
 test('apply_screen removes links to markets that are not eligible, and only when asked', async () => {
   const plain = (await get(`/v1/markets/${IDS.mEligible}`)).body;
   assert.equal(plain.also_on[0].market_id, IDS.mPoly);
+  assert.deepEqual(plain.related_markets, [{ venue: 'polymarket', market_id: IDS.mPoly }]);
+  assert.equal(plain.same_contract, null, 'a related market is not the same contract unless the rules passed');
+  assert.deepEqual(Object.keys(plain.also_on[0]).sort(), ['market_id', 'price', 'venue'], 'also_on keeps its earlier shape');
   assert.equal(plain._screen_applied_to_links, undefined);
   const screened = (await get(`/v1/markets/${IDS.mEligible}?apply_screen=ciro-26-0215`)).body;
   assert.equal(screened.also_on, null);
+  assert.equal(screened.related_markets, null);
   assert.equal(screened._screen_applied_to_links, 'ciro-26-0215');
   check('MarketResponse', screened);
   const ev = (await get(`/v1/events/kxtestcpi-27dec?apply_screen=ciro-26-0215`)).body;
@@ -125,6 +129,19 @@ test('the event list matches the description; active first; status filter works'
   const none = (await get('/v1/events?category=nonsense')).body;
   assert.equal(none.count, 0);
   assert.ok(none.category_notice);
+});
+
+test('the event title is the venue title; search also finds the earlier title; leading outcome is named', async () => {
+  const ev = (await get('/v1/events/kxtestcpi-27dec')).body;
+  assert.equal(ev.question, 'CPI in December 2027?');
+  assert.equal(ev.title_normalized, 'Will US inflation exceed 3% in December 2027?');
+  assert.deepEqual(ev.leading_outcome, { market_id: IDS.mEligible, label: 'Above 3.0%', price: 0.41 });
+  const byOld = (await get('/v1/events?q=inflation+exceed')).body;
+  assert.equal(byOld.count, 1);
+  assert.equal(byOld.events[0].question, 'CPI in December 2027?');
+  assert.deepEqual(byOld.events[0].leading_outcome, ev.leading_outcome);
+  const poly = (await get('/v1/events/test-poly-election')).body;
+  assert.equal(poly.leading_outcome, null, 'one open market: no leading outcome');
 });
 
 test('the agent interface returns the same data as the web API', async () => {

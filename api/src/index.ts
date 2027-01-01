@@ -207,8 +207,8 @@ export function marketOut(m: any) {
     settlement_style: m.settlement_style ?? null,
     direction: m.direction ?? null,
     threshold: num(m.threshold),
-    question_id: m.question_id ?? null,  // canonical question id: markets sharing it are the same question (across venues + events)
-    also_on: parseJson(m.also_on, null),  // the same question priced on other venues [{venue, market_id, price}]; null if unique to this venue
+    question_id: m.question_id ?? null,  // grouping key for related markets; not a guarantee of identical contracts
+    ...linkFields(m.also_on),
     tags: parseJson(m.tags, []),
     // Jurisdiction-specific distribution rule-set fit (e.g. ciro-26-0215): eligible / review /
     // not_eligible against ONE named rule-set. NOT market quality — quality is rcg.grade.
@@ -243,9 +243,20 @@ export function marketConcise(m: any) {
       source_status: f.resolution.source_status,
     },
     question_id: f.question_id,
+    related_markets: f.related_markets,
+    same_contract: f.same_contract,
     also_on: f.also_on,
     last_checked_at: f.last_checked_at,
   };
+}
+
+// The outcome the venue currently prices highest, for events with more than one open market.
+// A title such as "Fed decision in January?" does not say what is expected; this line does.
+export function leadingOutcome(mkts: any[]) {
+  const open = mkts.filter((m) => m.status === 'open' && m.last_price != null);
+  if (open.length < 2) return null;
+  const top = open.reduce((a, b) => (Number(b.last_price) > Number(a.last_price) ? b : a));
+  return { market_id: top.market_id, label: top.group_item_title || top.question_raw || null, price: num(top.last_price) };
 }
 
 export function eventSummary(e: any, mkts: any[]) {
@@ -255,6 +266,8 @@ export function eventSummary(e: any, mkts: any[]) {
     event_id: e.event_id,
     slug: e.slug,
     question: e.question,
+    title_normalized: e.title_normalized ?? null,
+    leading_outcome: leadingOutcome(mkts),
     category: e.category,
     event_type: e.event_type ?? 'BINARY',
     tags: parseJson(e.tags, []),
@@ -398,11 +411,11 @@ export async function queryEventList(env: Env, p: { get: (k: string) => string |
     where.push('EXISTS (SELECT 1 FROM markets m WHERE m.market_id = e.primary_market_id AND m.resolution_clarity_grade = ?)'); args.push(g);
     if (!KNOWN_GRADES.includes(g)) { notices.grade_notice = `Unknown grade "${p.get('grade')}". Valid: ${KNOWN_GRADES.join(', ')}.`; notices.valid_grades = KNOWN_GRADES; }
   }
-  // q = token-AND across question + tags (was a single contiguous-substring LIKE, so natural
+  // q = token-AND across the venue title, the earlier normalized title and tags (was a single contiguous-substring LIKE, so natural
   // multi-word queries like "us recession" silently returned nothing). Each whitespace token must appear.
   if (p.get('q')) {
     for (const t of p.get('q')!.trim().split(/\s+/).filter(Boolean).slice(0, 6)) {
-      where.push('(e.question LIKE ? OR e.tags LIKE ?)'); args.push(`%${t}%`, `%${t}%`);
+      where.push('(e.question LIKE ? OR e.title_normalized LIKE ? OR e.tags LIKE ?)'); args.push(`%${t}%`, `%${t}%`, `%${t}%`);
     }
   }
 
@@ -423,7 +436,7 @@ export async function queryEventList(env: Env, p: { get: (k: string) => string |
   const ids = evs.map((e) => e.event_id);
   const ph = ids.map(() => '?').join(',');
   const { results: mkts } = await env.DB.prepare(
-    `SELECT market_id, event_id, platform, last_price, last_updated_at, last_checked_at, resolution_clarity_grade, rcg_score, status FROM markets WHERE event_id IN (${ph})`
+    `SELECT market_id, event_id, platform, last_price, last_updated_at, last_checked_at, resolution_clarity_grade, rcg_score, status, group_item_title, question_raw FROM markets WHERE event_id IN (${ph})`
   ).bind(...ids).all<any>();
   const byEvent = new Map<string, any[]>();
   for (const m of mkts) (byEvent.get(m.event_id) ?? byEvent.set(m.event_id, []).get(m.event_id)!).push(m);
@@ -490,6 +503,8 @@ async function getEvent(env: Env, slug: string, auth: Auth, detail: string = 'fu
     event_id: e.event_id,
     slug: e.slug,
     question: e.question,
+    title_normalized: e.title_normalized ?? null,
+    leading_outcome: leadingOutcome(mkts),
     category: e.category,
     event_type: e.event_type ?? 'BINARY',
     ladder_distribution: parseJson(e.ladder_distribution, null),
@@ -512,10 +527,27 @@ async function getEvent(env: Env, slug: string, auth: Auth, detail: string = 'fu
 // apply_screen=<regime>, an also_on entry is kept only when the linked market is "eligible" under that
 // regime; everything else is removed, so a record never points a client-facing display at a contract
 // the screen does not clear. Off by default. The markets themselves are not removed or changed.
+// Stored links are [{venue, market_id, price, same_contract}]. Served as three fields:
+//   related_markets  every linked market on another venue (same subject; terms may differ)
+//   same_contract    the subset that passed the fixed rules in link_rules.py; null when none
+//   also_on          the earlier field, kept unchanged in shape for existing clients
+const LINK_FIELDS = ['related_markets', 'same_contract', 'also_on'] as const;
+export function linkFields(stored: any) {
+  const links = parseJson(stored, null);
+  if (!Array.isArray(links) || !links.length) return { related_markets: null, same_contract: null, also_on: null };
+  const ref = (l: any) => ({ venue: l.venue, market_id: l.market_id });
+  const same = links.filter((l: any) => l.same_contract === true).map(ref);
+  return {
+    related_markets: links.map(ref),
+    same_contract: same.length ? same : null,
+    also_on: links.map((l: any) => ({ venue: l.venue, market_id: l.market_id, price: l.price ?? null })),
+  };
+}
+
 export async function filterLinksByScreen(env: Env, outs: any[], regime: string | null | undefined): Promise<string | null> {
   if (!regime) return null;
   const ids = new Set<string>();
-  for (const o of outs) for (const l of (Array.isArray(o?.also_on) ? o.also_on : [])) if (l?.market_id) ids.add(String(l.market_id));
+  for (const o of outs) for (const l of (Array.isArray(o?.related_markets) ? o.related_markets : [])) if (l?.market_id) ids.add(String(l.market_id));
   const ok = new Set<string>();
   const all = [...ids];
   for (let i = 0; i < all.length; i += 90) {
@@ -529,9 +561,11 @@ export async function filterLinksByScreen(env: Env, outs: any[], regime: string 
     }
   }
   for (const o of outs) {
-    if (!Array.isArray(o?.also_on)) continue;
-    const kept = o.also_on.filter((l: any) => ok.has(String(l?.market_id)));
-    o.also_on = kept.length ? kept : null;
+    for (const f of LINK_FIELDS) {
+      if (!Array.isArray(o?.[f])) continue;
+      const kept = o[f].filter((l: any) => ok.has(String(l?.market_id)));
+      o[f] = kept.length ? kept : null;
+    }
   }
   return regime;
 }

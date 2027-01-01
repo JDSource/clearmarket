@@ -83,7 +83,9 @@ jobs:
         run: |
           python3 gen_news_cycle.py --max 8 || echo "news_cycle skipped"
           python3 gen_volume_spike.py --max 8 || echo "volume_spike skipped"
-          python3 gen_cross_venue_divergence.py --max 6 || echo "cross_venue_divergence skipped"
+          # cross_venue_divergence suspended 2027-01-01: it compares prices of linked markets, and the
+          # links are "related", not verified as the same contract (see link_rules.py). Re-enable only
+          # for pairs marked same_contract.
           # benchmark_drift re-enabled 2026-07-14: the period-match gate refuses any candidate
           # resolving on a future print (tests/test_benchmark_period_gate.py holds the frozen
           # 2026-07-13 CPI regression case — run below before anything publishes).
