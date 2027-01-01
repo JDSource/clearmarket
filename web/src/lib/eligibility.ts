@@ -71,6 +71,13 @@ function load<T>(rel: string): T | null {
 const byMarket = load<Record<string, EligibilityRecord>>(`data/eligibility-${REGIME}.json`);
 const summary = load<ScreenSummary>(`data/eligibility-${REGIME}-summary.json`);
 
+// One row per series (screen v2): the unit a compliance officer reviews.
+export type SeriesRow = Record<string, string | number>;
+const seriesRows = load<SeriesRow[]>(`data/eligibility-${REGIME}-series.json`);
+export function getScreenSeries(): SeriesRow[] {
+  return seriesRows ?? [];
+}
+
 export function getScreenSummary(): ScreenSummary | null {
   return summary;
 }
@@ -105,4 +112,16 @@ export const REASON_COPY: Record<string, string> = {
   source_mismatch_s1: 'permitted subject, but the named source does not publish the settling value (Section 1 outcome data)',
   source_authority_s1: 'permitted subject, named source not in an authoritative class (Section 1 outcome data)',
   venue_out_of_scope: 'venue out of scope for this regime',
+  // screen v2 (one reading per series)
+  not_a_published_figure: 'settles on an event or a decision, not on a published value (Section 1)',
+  personal_figure: 'a figure about one named person',
+  single_company_figure: 'a figure for one company, held for the dealer\'s judgment under Section 1',
+  crypto_asset_price: 'cryptocurrency price, which Section 1 does not name',
+  publisher_single_brand_vendor: 'settling value is a data vendor\'s own proprietary measure',
+  publisher_company_filing: 'settling value comes from the company\'s own reports',
+  publisher_media: 'news reports decide the outcome',
+  publisher_not_named: 'no publisher named in the rules, inferable from the subject, or listed by the venue',
+  subject_not_classified: 'a measured quantity outside the screen\'s subject types',
+  central_bank_event_not_a_rate: 'a central bank event that is not a rate outcome',
+  series_not_yet_read: 'new series, rules text not yet read',
 };

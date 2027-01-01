@@ -14,7 +14,7 @@
  * These are solid drafts pending the copy-optimization pass.
  */
 import { CONTRACT_VERSION } from './openapi';
-import { Env, num, parseJson, marketOut, marketConcise, findMarketRow, eventSummary, loadCalendar, windowCatalysts, logCall, provenance, NOTICE } from './index';
+import { Env, num, parseJson, marketOut, marketConcise, findMarketRow, filterLinksByScreen, eventSummary, loadCalendar, windowCatalysts, logCall, provenance, NOTICE } from './index';
 
 export const PROTOCOL_VERSION = '2025-06-18';
 export const SERVER_INFO = { name: 'clearmarket', version: CONTRACT_VERSION };
@@ -69,6 +69,7 @@ export const TOOLS = [
       properties: {
         slug: { type: 'string', description: 'Event slug (e.g. "kxgdpyear-26") or CM event id (CM-EVT-…).' },
         detail: { type: 'string', enum: ['concise', 'full'], default: 'full', description: 'concise = essentials only (grade, price, source, also_on per market); full = the complete record. Default full.' },
+        apply_screen: { type: 'string', description: 'Optional. Name of an eligibility screen (for example "ciro-26-0215"). When set, also_on keeps only linked markets that are eligible under that screen; all other links are removed. Use for client-facing displays. Off by default.' },
       },
       required: ['slug'],
     },
@@ -89,7 +90,8 @@ export const TOOLS = [
       'before trusting or acting on a price.',
     inputSchema: {
       type: 'object',
-      properties: { market_id: { type: 'string', description: 'A ClearMarket id (CM-MKT-…), a venue-native market id / Kalshi ticker, or a market URL (best-effort: Kalshi URLs resolve; for Polymarket pass the conditionId).' } },
+      properties: { market_id: { type: 'string', description: 'A ClearMarket id (CM-MKT-…), a venue-native market id / Kalshi ticker, or a market URL (best-effort: Kalshi URLs resolve; for Polymarket pass the conditionId).' },
+        apply_screen: { type: 'string', description: 'Optional. Name of an eligibility screen (for example "ciro-26-0215"). When set, also_on keeps only linked markets that are eligible under that screen; all other links are removed. Use for client-facing displays. Off by default.' }, },
       required: ['market_id'],
     },
   },
@@ -243,12 +245,14 @@ export async function callTool(env: Env, name: string, a: Record<string, any>): 
   switch (name) {
     case 'get_event': {
       const r = await buildEvent(env, String(a.slug ?? ''), a.detail === 'concise' ? 'concise' : 'full');
+      if (r && a.apply_screen) { const ap = await filterLinksByScreen(env, r.markets, String(a.apply_screen)); if (ap) r._screen_applied_to_links = ap; }
       return r ?? { error: `No event with slug "${a.slug}". Try search or list_events.` };
     }
     case 'list_events': return buildList(env, a);
     case 'get_market': {
       const key = String(a.market_id ?? a.market ?? '');
       const r = await buildMarket(env, key);
+      if (r && a.apply_screen) { const ap = await filterLinksByScreen(env, [r], String(a.apply_screen)); if (ap) r._screen_applied_to_links = ap; }
       return r ?? { error: `No market matched "${key}". Pass a ClearMarket id (CM-MKT-…), a venue-native market id / Kalshi ticker, or a market URL — or use list_events to find it by topic.` };
     }
     case 'list_upcoming_catalysts': return buildUpcoming(env, Number(a.days ?? 30));

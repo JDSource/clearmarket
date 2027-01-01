@@ -1,0 +1,5 @@
+{
+  "_about": "Decisions on single series that replace the status the table would give. Each entry records who decided and when.",
+  "KXFOMCDISSENTCOUNT": {"status": "review", "reason": "central_bank_event_not_a_rate", "decided_by": "ClearMarket", "decided_on": "2027-01-01", "note": "A vote tally, not a rate or published figure."},
+  "KXFEDMEET": {"status": "review", "reason": "central_bank_event_not_a_rate", "decided_by": "ClearMarket", "decided_on": "2027-01-01", "note": "Whether a meeting takes place, not a rate or published figure."}
+}

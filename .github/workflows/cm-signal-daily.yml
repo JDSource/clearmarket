@@ -52,12 +52,14 @@ jobs:
           curl -fsSL "$BASE/canon-pairs.json" -o web/data/canon-pairs.json || echo "canon-pairs.json unavailable — divergence will skip"
           # resolution-log.json feeds the event-page resolution-history ledger; absent → renders empty
           curl -fsSL "$BASE/resolution-log.json" -o web/data/resolution-log.json || echo "resolution-log.json unavailable — resolution history will be empty"
+          # one stored reading per Kalshi series (screen_series_read.py, run by hand); the screen will not run without it
+          curl -fsSL "$BASE/series-readings-ciro-26-0215.json" -o web/data/series-readings-ciro-26-0215.json || echo "series readings unavailable — the screen will not run today"
 
       - name: Run eligibility screens (regenerates web/data/eligibility-*.json against the fresh bundle)
         # web/data is gitignored — the /screens/ pages + per-market eligibility_screens
         # field read these files at build time; absent, the pages render an
         # "unavailable" state (lib/eligibility.ts no-ops). Never blocks the build.
-        run: python3 screen_eligibility.py --write || echo "eligibility screen skipped — /screens/ will render unavailable"
+        run: python3 screen_eligibility.py --write --status-from-api || echo "eligibility screen skipped — /screens/ will render unavailable"
 
       - name: Publish the screen to R2 (the Worker applies it to D1 at 15:00 UTC — the API copy stays daily)
         env:
