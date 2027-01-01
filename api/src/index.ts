@@ -441,7 +441,7 @@ async function listEvents(env: Env, url: URL, auth: Auth): Promise<Response> {
   });
 }
 
-async function getEvent(env: Env, slug: string, auth: Auth, detail: string = 'full'): Promise<Response> {
+async function getEvent(env: Env, slug: string, auth: Auth, detail: string = 'full', applyScreenRegime: string | null = null): Promise<Response> {
   const concise = detail === 'concise';
   // Accept the CM event_id as well as the slug: every list/wire surface advertises event_id,
   // so a client that follows it must not dead-end (both columns are unique-indexed lookups).
@@ -485,8 +485,11 @@ async function getEvent(env: Env, slug: string, auth: Auth, detail: string = 'fu
     }));
   } catch { resolutionLog = []; }
 
+  const marketsOut = mkts.map(concise ? marketConcise : marketOut);
+  const screenApplied = await filterLinksByScreen(env, marketsOut, applyScreenRegime);
   return json({
     _notice: NOTICE,
+    ...(screenApplied ? { _screen_applied_to_links: screenApplied } : {}),
     event_id: e.event_id,
     slug: e.slug,
     question: e.question,
@@ -502,10 +505,38 @@ async function getEvent(env: Env, slug: string, auth: Auth, detail: string = 'fu
     current_primary_mark: primary ? { last_price: num(primary.last_price), implied_probability: num(primary.last_price), as_of: primary.last_updated_at ?? null } : null,
     created_at: e.created_at,
     updated_at: e.updated_at,
-    markets: mkts.map(concise ? marketConcise : marketOut),
+    markets: marketsOut,
     resolution_log: resolutionLog,
     _provenance: provenance(e.event_id),
   });
+}
+
+// Optional: apply a named eligibility screen to the LINKS a market record carries. With
+// apply_screen=<regime>, an also_on entry is kept only when the linked market is "eligible" under that
+// regime; everything else is removed, so a record never points a client-facing display at a contract
+// the screen does not clear. Off by default. The markets themselves are not removed or changed.
+export async function filterLinksByScreen(env: Env, outs: any[], regime: string | null | undefined): Promise<string | null> {
+  if (!regime) return null;
+  const ids = new Set<string>();
+  for (const o of outs) for (const l of (Array.isArray(o?.also_on) ? o.also_on : [])) if (l?.market_id) ids.add(String(l.market_id));
+  const ok = new Set<string>();
+  const all = [...ids];
+  for (let i = 0; i < all.length; i += 90) {
+    const chunk = all.slice(i, i + 90);
+    const { results } = await env.DB.prepare(
+      `SELECT market_id, eligibility_screens FROM markets WHERE market_id IN (${chunk.map(() => '?').join(',')})`
+    ).bind(...chunk).all<{ market_id: string; eligibility_screens: string | null }>();
+    for (const r of results) {
+      const recs = parseJson(r.eligibility_screens, null);
+      if (Array.isArray(recs) && recs.some((x: any) => x?.regime === regime && x?.status === 'eligible')) ok.add(r.market_id);
+    }
+  }
+  for (const o of outs) {
+    if (!Array.isArray(o?.also_on)) continue;
+    const kept = o.also_on.filter((l: any) => ok.has(String(l?.market_id)));
+    o.also_on = kept.length ? kept : null;
+  }
+  return regime;
 }
 
 // Resolve a market by whatever id the caller has — deterministic + index-friendly:
@@ -528,10 +559,12 @@ export async function findMarketRow(env: Env, raw: string): Promise<any | null> 
   return m ?? null;
 }
 
-async function getMarket(env: Env, id: string, _auth: Auth): Promise<Response> {
+async function getMarket(env: Env, id: string, _auth: Auth, applyScreenRegime: string | null = null): Promise<Response> {
   const m = await findMarketRow(env, id);
   if (!m) return err(404, 'Market not found');
-  return json({ ...marketOut(m), _provenance: provenance(m.market_id), _notice: NOTICE });
+  const out: any = marketOut(m);
+  const screenApplied = await filterLinksByScreen(env, [out], applyScreenRegime);
+  return json({ ...out, ...(screenApplied ? { _screen_applied_to_links: screenApplied } : {}), _provenance: provenance(m.market_id), _notice: NOTICE });
 }
 
 // Volume movers: day-over-day 24h-volume change from the two most recent marks_daily snapshots.
@@ -1659,9 +1692,9 @@ const worker = {
     }
     if (path === '/v1/markets/movers') { logCall(env, ctx, req, 'rest', 'list_movers'); return listMovers(env, url); }
     const evMatch = path.match(/^\/v1\/events\/([^/]+)$/);
-    if (evMatch) { const slug = decodeURIComponent(evMatch[1]); logCall(env, ctx, req, 'rest', 'get_event', slug); return getEvent(env, slug, auth, url.searchParams.get('detail') ?? 'full'); }
+    if (evMatch) { const slug = decodeURIComponent(evMatch[1]); logCall(env, ctx, req, 'rest', 'get_event', slug); return getEvent(env, slug, auth, url.searchParams.get('detail') ?? 'full', url.searchParams.get('apply_screen')); }
     const mkMatch = path.match(/^\/v1\/markets\/([^/]+)$/);
-    if (mkMatch) { const id = decodeURIComponent(mkMatch[1]); logCall(env, ctx, req, 'rest', 'get_market', id); return getMarket(env, id, auth); }
+    if (mkMatch) { const id = decodeURIComponent(mkMatch[1]); logCall(env, ctx, req, 'rest', 'get_market', id); return getMarket(env, id, auth, url.searchParams.get('apply_screen')); }
 
     // Miss log — unknown paths are a demand signal, not noise: agents and
     // assistants request endpoints their priors say should exist here

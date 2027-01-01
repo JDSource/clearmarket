@@ -27,6 +27,20 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This pr
 
 ---
 
+## 2027-01-01: eligibility screen version 2 (additions only)
+
+### Changed
+- CIRO 26-0215 screen: the Kalshi category is now a coarse filter only. One stored reading per series (subject type and publisher, read from the contract's rules text) decides the status through a fixed table. Review contracts carry a specific reason in place of the single "category interpretation" reason. `screen_version` is `v2`.
+- The screen takes open or closed status from the live API, not from the data file.
+- Polymarket prices: the hourly refresh asks for tracked contracts by identifier, so every tracked contract is checked.
+
+### Added (no existing field renamed or removed)
+- Eligibility record fields: `series`, `subject_type`, `publisher`, `publisher_class`, `publisher_basis`, `venue_category_event`, `venue_category_series`, `term_method`, `decided`.
+- `apply_screen=<regime>` on `GET /v1/events/{slug}`, `GET /v1/markets/{id}` and the `get_event` / `get_market` tools: removes `also_on` links to markets that are not eligible under that screen. Off by default.
+- `/screens/ciro-26-0215-series.csv`: one row per series, review first.
+
+---
+
 ## [0.1.0] - 2026-04-24
 
 First public release. Schema + enrichment pipeline + four reference specimens.

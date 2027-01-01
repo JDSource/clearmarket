@@ -556,6 +556,8 @@ def main():
                     help="emit web/data/eligibility-<regime>.json")
     ap.add_argument("--no-fetch", action="store_true",
                     help="do not ask the venue for missing listing times (use cache only)")
+    ap.add_argument("--status-from-api", action="store_true",
+                    help="take each contract's open/closed status from the live API, not from the data file")
     ap.add_argument("--asof", default=None,
                     help="screen as of this ISO date (default: now UTC)")
     args = ap.parse_args()
@@ -574,6 +576,30 @@ def main():
     pass_buckets = Counter()
     pass_diligence = Counter()
     funnel = Counter()
+
+    status_source = "data_file"
+    if args.status_from_api:
+        # The data file's status goes stale between full refreshes; the live database is
+        # kept current by the hourly and daily jobs. A contract the API no longer serves
+        # as open or closed has finished.
+        try:
+            sys.path.insert(0, str(ROOT / "scripts"))
+            from emit_sweep_delta import api_status_by_id
+            live = api_status_by_id()
+            if len(live) < 5000:
+                raise RuntimeError(f"the API returned only {len(live)} statuses")
+            changed = 0
+            for m in bundle["markets"]:
+                if m.get("platform") not in regime["venues"]:
+                    continue
+                new = live.get(m["market_id"], "resolved")
+                if new != m.get("status"):
+                    m["status"] = new
+                    changed += 1
+            status_source = "live_api"
+            print(f"  status taken from the live API: {changed} contracts differ from the data file")
+        except Exception as e:
+            print(f"  WARNING: live status unavailable ({e}); using the data file's status", file=sys.stderr)
 
     readings = None
     if regime.get("series_readings"):
@@ -745,6 +771,7 @@ def main():
             "supersedes": regime.get("supersedes"),
             "superseded_by": regime.get("superseded_by"),
             "screened_at": now.date().isoformat(),
+            "status_source": status_source,
             "venue": regime["venues"][0],
             "funnel": {
                 "in_scope": funnel["0_in_scope"],
@@ -768,6 +795,33 @@ def main():
         dest = ROOT / f"web/data/eligibility-{args.regime}.json"
         dest.write_text(json.dumps(out, indent=0, sort_keys=True))
         print(f"\n  wrote {dest} ({len(out)} markets)")
+
+        if readings is not None:
+            # One row per series: the unit a compliance officer reviews and a dealer overrides.
+            by_series = defaultdict(Counter)
+            for m in in_scope:
+                rec = out[m["market_id"]]
+                if rec["reasons"][:1] == ["market_not_open"]:
+                    continue
+                by_series[series_of(m)][rec["status"]] += 1
+            rows = []
+            for tick, c in by_series.items():
+                r = readings.get(tick)
+                if not r:
+                    continue
+                rows.append({
+                    "series": tick, "title": r["title"], "series_status": r["status"], "reason": r["reason"] if r["status"] != "eligible" else "",
+                    "subject_type": r["subject_type"], "publisher": r["publisher"], "publisher_class": r["publisher_class"],
+                    "publisher_basis": r["publisher_basis"], "explanation": r["why"],
+                    "venue_category_series": r.get("series_category_raw"), "example_contract": r["example_ticker"],
+                    "decided_by": (r.get("decided") or {}).get("by", ""), "decided_on": (r.get("decided") or {}).get("on", ""),
+                    "open_eligible": c["eligible"], "open_review": c["review"], "open_not_eligible": c["not_eligible"],
+                })
+            rank = {"review": 0, "eligible": 1, "not_eligible": 2}
+            rows.sort(key=lambda x: (rank[x["series_status"]], x["reason"], -(x["open_review"] + x["open_eligible"]), x["series"]))
+            serdest = ROOT / f"web/data/eligibility-{args.regime}-series.json"
+            serdest.write_text(json.dumps(rows, indent=0))
+            print(f"  wrote {serdest} ({len(rows)} series)")
 
         sdest = ROOT / f"web/data/eligibility-{args.regime}-summary.json"
         sdest.write_text(json.dumps(summary, indent=2))
