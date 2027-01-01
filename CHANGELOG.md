@@ -27,6 +27,19 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This pr
 
 ---
 
+## 2027-01-01: API description, tests, agent interface alignment
+
+### Changed
+- `/openapi.json` now declares the shapes the endpoints return (`MarketResponse`, `MarketConcise`, `EventSummary`, `EventDetail`, `EligibilityScreenRecord`). The stored-record schemas remain as `Event` and `Market` for reference.
+- MCP `list_events` uses the same query as `GET /v1/events`: it accepts `status` (all, active, resolved), lists active events first, and returns `resolved` and a real `last_checked_at`.
+- MCP instructions: `also_on` prices are described as the price at the last data reload, not live.
+
+### Added
+- Worker type check and contract tests (`npm run typecheck`, `npm test`), run on every pull request.
+- `api/scripts/d1-schema.mjs`: the database layout in one file, including the two read-path indexes from 2026-11-10.
+
+---
+
 ## 2027-01-01: eligibility screen version 2 (additions only)
 
 ### Changed
