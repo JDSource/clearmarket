@@ -1077,7 +1077,10 @@ async function applyScreen(env: Env, runId: string, regime = SCREEN_REGIME): Pro
     if (!version || !screenedAt) throw new Error('screen summary lacks screen_version/screened_at');
     const ids = Object.keys(byMarket ?? {});
     if (ids.length < 1000) throw new Error(`screen file suspiciously small (${ids.length} records) — not applied`);
-    const norm = (r: any) => JSON.stringify({ s: r?.status ?? null, r: [...(r?.reasons ?? [])].sort(), c: r?.permitted_category ?? r?.bucket ?? null, v: r?.screen_version ?? null });
+    // Fields the series reading adds (screen v2). Carried through as-is when present; additions only.
+    const EXTRA = ['series', 'subject_type', 'publisher', 'publisher_class', 'publisher_basis', 'venue_category_event', 'venue_category_series', 'term_method', 'decided'] as const;
+    const extras = (r: any) => Object.fromEntries(EXTRA.filter((k) => r?.[k] !== undefined && r?.[k] !== null).map((k) => [k, r[k]]));
+    const norm = (r: any) => JSON.stringify({ s: r?.status ?? null, r: [...(r?.reasons ?? [])].sort(), c: r?.permitted_category ?? r?.bucket ?? null, v: r?.screen_version ?? null, x: extras(r) });
     const stmts: D1PreparedStatement[] = [];
     for (let i = 0; i < ids.length; i += 90) {
       const chunk = ids.slice(i, i + 90);
@@ -1087,7 +1090,7 @@ async function applyScreen(env: Env, runId: string, regime = SCREEN_REGIME): Pro
       for (const r of results) {
         const s = byMarket[r.market_id];
         const next = { regime: s.regime ?? regime, ...(summary?.bulletin_date ? { bulletin_date: summary.bulletin_date } : {}), screen_version: version, status: s.status, reasons: s.reasons ?? [],
-                       permitted_category: s.permitted_category ?? s.bucket ?? null, screened_at: s.screened_at ?? screenedAt };
+                       permitted_category: s.permitted_category ?? s.bucket ?? null, ...extras(s), screened_at: s.screened_at ?? screenedAt };
         const have = parseJson(r.eligibility_screens, null);
         const haveRec = Array.isArray(have) ? have.find((x: any) => x?.regime === next.regime) : null;
         const hasOld = !!superseded && Array.isArray(have) && have.some((x: any) => x?.regime === superseded);

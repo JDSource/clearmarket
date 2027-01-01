@@ -244,7 +244,11 @@ REGIMES = {
         "bulletin_date": "2026-10-16",
         "open_only": True,             # screen contracts open for trading; finished ones are stamped market_not_open
         "term_from_open": True,        # Section 2 = the contract's own duration (listing to maturity)
-        "screen_version": "v1",
+        "screen_version": "v2",
+        # v2: one stored reading per Kalshi series (screen_series_read.py) decides
+        # subject and publisher; the category is only a coarse filter.
+        "series_readings": "web/data/series-readings-ciro-26-0215.json",
+        "read_categories": ["economics", "financials", "climate", "companies", "crypto"],
         "supersedes": "ciro-26-0076",
         "venues": ["kalshi"],
         "categories": ["economics", "financials", "climate"],
@@ -395,6 +399,8 @@ def screen_market(m, event, regime, now, open_times=None):
         return "not_eligible", ["market_not_open"], None
 
     cat = (event or {}).get("category")
+    if regime.get("_readings") is not None:
+        return screen_market_by_series(m, cat, regime, now, open_times)
     review_only = cat in regime.get("review_only_categories", [])
 
     if m.get("platform") not in regime["venues"]:
@@ -452,6 +458,51 @@ def screen_market(m, event, regime, now, open_times=None):
     return "review", ["category_interpretation_s1"], None
 
 
+def term_check(m, regime, now, open_times):
+    """Section 2. Returns (reason or None, method). Measured from listing where
+    the listing time is known, otherwise from the screen date."""
+    resolve = parse_dt(m.get("resolve_at") or m.get("close_at"))
+    if not resolve:
+        return "no_resolution_date", None
+    start, method = now, "time_remaining"
+    opened = parse_dt(m.get("open_at") or (open_times or {}).get(m.get("platform_market_id")))
+    if opened:
+        if opened.tzinfo is None:
+            opened = opened.replace(tzinfo=timezone.utc)
+        start, method = opened, "from_listing"
+    if resolve < start + timedelta(days=regime["min_days_to_resolution"]):
+        return "under_min_maturity", method
+    return None, method
+
+
+def series_of(m):
+    return str(m.get("platform_market_id") or "").split("-")[0]
+
+
+def screen_market_by_series(m, cat, regime, now, open_times):
+    """v2 path: coarse category filter, stored series reading, then the term test."""
+    if m.get("platform") not in regime["venues"]:
+        return "not_eligible", ["venue_out_of_scope"], None
+    r = regime["_readings"].get(series_of(m))
+    if r is None:
+        if cat not in regime["read_categories"]:
+            return "not_eligible", ["category_not_permitted"], None
+        term, _ = term_check(m, regime, now, open_times)
+        if term:
+            return "not_eligible", [term], None
+        return "review", ["series_not_yet_read"], None
+    if r["status"] == "not_eligible":
+        return "not_eligible", [r["reason"]], None
+    term, _ = term_check(m, regime, now, open_times)
+    if term:
+        return "not_eligible", [term], None
+    if r["status"] == "eligible":
+        bucket = {"weather_measurement": "environmental_indicators", "market_price": "financial_indicators"}.get(
+            r["subject_type"], "economic_indicators")
+        return "eligible", [], bucket
+    return "review", [r["reason"]], None
+
+
 def reason_definitions(regime):
     """Plain-English legend for the machine reason codes, per regime — mirrored
     in web/src/lib/eligibility.ts REASON_COPY; keep the two in step."""
@@ -473,6 +524,21 @@ def reason_definitions(regime):
         "political_nature_s3": "Language suggests political character (Section 3) inside an otherwise permitted category.",
         "venue_out_of_scope": "Venue outside the regime's scope (CIRO terms require CFTC-regulated venues).",
     }
+    if regime.get("series_readings"):
+        d.update({
+            "category_not_permitted": "Kalshi's category for the event and for the series are both outside the categories the screen considers (economic, financial, environmental, company, cryptocurrency).",
+            "not_a_published_figure": "The contract settles on an event or a decision (an announcement, product release, public offering, merger, closing), not on a published value as Section 1 defines an indicator.",
+            "personal_figure": "The contract settles on a figure about one named person, such as net worth.",
+            "single_company_figure": "The contract settles on a figure reported by or about one company. Held for the dealer's judgment on whether this is an economic or financial indicator under Section 1.",
+            "crypto_asset_price": "A cryptocurrency price. Section 1 does not name cryptocurrency, so the contract is held for review.",
+            "publisher_single_brand_vendor": "The settling value is a data vendor's own proprietary measure. Held for judgment on the Section 1 'authoritative source' requirement.",
+            "publisher_company_filing": "The settling value comes from the company's own reports.",
+            "publisher_media": "News reports decide the outcome.",
+            "publisher_not_named": "The contract's rules text names no publisher, none can be inferred from the subject, and the venue's series record lists none that fits.",
+            "subject_not_classified": "The subject is a measured quantity that fits none of the screen's subject types (for example visitor counts or electricity demand).",
+            "central_bank_event_not_a_rate": "A central bank event that is not a rate outcome (a vote tally, or whether a meeting is held). Held for review by decision of ClearMarket.",
+            "series_not_yet_read": "A new series whose rules text has not yet been read. Held for review until it is.",
+        })
     if new:
         d.update({
             "not_an_indicator_s1": "A corporate event (IPO, acquisition, merger, layoffs), which the bulletin's own examples place outside the permitted categories: Section 1 permits contracts on indicators, not on events with an economic or financial connection.",
@@ -509,10 +575,20 @@ def main():
     pass_diligence = Counter()
     funnel = Counter()
 
+    readings = None
+    if regime.get("series_readings"):
+        rp = ROOT / regime["series_readings"]
+        if not rp.exists():
+            sys.exit(f"screen not run: the series readings file {rp} is missing")
+        readings = json.loads(rp.read_text())["series"]
+        if len(readings) < 300:
+            sys.exit(f"screen not run: the series readings file holds only {len(readings)} series")
+        regime["_readings"] = readings
+
     in_scope = [m for m in bundle["markets"] if m.get("platform") in regime["venues"]]
     open_times = {}
     if regime.get("term_from_open"):
-        cand = regime["categories"] + regime.get("review_only_categories", [])
+        cand = regime.get("read_categories") or (regime["categories"] + regime.get("review_only_categories", []))
         open_times = load_open_times(
             [m for m in in_scope if m.get("status") == "open"
              and (events.get(m.get("event_id")) or {}).get("category") in cand],
@@ -532,6 +608,21 @@ def main():
             "rcg_grade": m.get("resolution_clarity_grade"),
             "screened_at": now.date().isoformat(),
         }
+        if readings is not None and reasons[:1] != ["market_not_open"]:
+            r = readings.get(series_of(m))
+            rec = out[m["market_id"]]
+            rec["series"] = series_of(m)
+            if r:
+                rec.update({
+                    "subject_type": r["subject_type"],
+                    "publisher": r["publisher"] or None,
+                    "publisher_class": r["publisher_class"],
+                    "publisher_basis": r["publisher_basis"],
+                    "venue_category_event": (ev or {}).get("category"),
+                    "venue_category_series": r.get("series_category_raw"),
+                    "decided": r.get("decided"),
+                })
+            rec["term_method"] = term_check(m, regime, now, open_times)[1]
         if reasons[:1] == ["market_not_open"]:
             stats["not_open"] += 1
             continue
@@ -559,7 +650,7 @@ def main():
         if first in ("under_min_maturity", "no_resolution_date"):
             continue
         funnel["2_maturity"] += 1
-        if first == "not_an_indicator_s1":
+        if first in ("not_an_indicator_s1", "not_a_published_figure", "personal_figure"):
             continue
         funnel["2b_indicator"] += 1
         if rec["status"] == "eligible":
@@ -605,7 +696,15 @@ def main():
             ev = events.get(m.get("event_id")) or {}
             q = str(ev.get("question", "?"))
             reason = rec["reasons"][0]
-            if reason == "source_not_committed_s1":
+            if readings is not None:
+                key = reason
+                label = {"single_company_figure": "Single-company figures", "crypto_asset_price": "Cryptocurrency prices",
+                         "publisher_single_brand_vendor": "Single-brand vendor measures", "publisher_not_named": "No publisher named",
+                         "subject_not_classified": "Subject not classified", "central_bank_event_not_a_rate": "Central bank events that are not rates",
+                         "series_not_yet_read": "New series not yet read", "publisher_company_filing": "Company's own filing",
+                         "publisher_media": "Media as the source"}.get(reason, reason)
+                q = str((readings.get(series_of(m)) or {}).get("title") or q)
+            elif reason == "source_not_committed_s1":
                 key, label = "source_not_committed", "Permitted subject, no committed resolution source (Section 1 outcome data)"
             elif reason == "source_mismatch_s1":
                 key, label = "source_mismatch", "Permitted subject, named source does not publish the settling value (Section 1 outcome data)"
