@@ -65,6 +65,22 @@ def _get(url, params=None):
             time.sleep(2 ** attempt)
 
 
+def _refresh_date(m, field, venue_value, source, stats):
+    """Copy a date from the venue onto a still-open market when the venue's differs.
+
+    Only for markets the venue still reports as active. An empty venue value never
+    clears ours. The change is recorded in field_provenance so a reader can see the
+    date came from a later venue read, not from the original ingest.
+    """
+    if not venue_value or venue_value == m.get(field):
+        return
+    m[field] = venue_value
+    prov = m.get("field_provenance")
+    if isinstance(prov, dict):
+        prov[field] = {"source": source, "refreshed_on": TODAY}
+    stats["dates_refreshed"] = stats.get("dates_refreshed", 0) + 1
+
+
 def sweep_kalshi(markets, stats):
     for m in markets:
         data = _get(f"{KALSHI}/markets/{m['platform_market_id']}")
@@ -116,6 +132,16 @@ def sweep_kalshi(markets, stats):
                 m["last_price"] = float(lpd)
             elif lp is not None:
                 m["last_price"] = lp / 100.0
+            # The venue moves its dates after listing (an expected expiry is pushed out when
+            # the release it waits on slips). Ours were read once, at ingest, and went stale:
+            # 146 open Kalshi markets showed a resolve date in the past on 2027-01-02.
+            # Same precedence as the ingest: the contract's own expiry, else the estimate.
+            _refresh_date(m, "close_at", k.get("close_time"), "native:close_time", stats)
+            if k.get("expiration_time"):
+                _refresh_date(m, "resolve_at", k["expiration_time"], "native:expiration_time", stats)
+            else:
+                _refresh_date(m, "resolve_at", k.get("expected_expiration_time"),
+                              "native:expected_expiration_time", stats)
             stats["still_active"] += 1
         time.sleep(0.08)
 
@@ -169,6 +195,7 @@ def sweep_poly(markets, stats):
                 lp = row.get("lastTradePrice")
                 if lp is not None:
                     m["last_price"] = float(lp)
+                _refresh_date(m, "resolve_at", row.get("endDate"), "native:endDate", stats)
                 stats["still_active"] += 1
         if failed:
             # A request in this batch failed — "absent from the response" is not "venue
