@@ -1444,7 +1444,7 @@ const MCP_MANIFEST_PATHS = new Set([
 ]);
 const mcpManifest = () => ({
   name: SERVER_INFO.name,
-  title: 'ClearMarket — prediction-market reference layer',
+  title: 'ClearMarket — structured reference data for prediction markets',
   description:
     'Read-only MCP server for graded prediction-market reference data (Kalshi + Polymarket): ' +
     'Resolution Clarity Grades (A/B/C), committed resolution sources with provenance, ' +
@@ -1669,7 +1669,7 @@ const worker = {
     if (path === '/agents.txt') {
       logCall(env, ctx, req, 'rest', 'agents_json', path);
       return new Response(
-        'ClearMarket — prediction-market reference layer (open, free, attribution required)\n' +
+        'ClearMarket — structured reference data for prediction markets (open, free, attribution required)\n' +
         'manifest: https://api.clearmarket.fyi/agents.json\n' +
         'openapi:  https://api.clearmarket.fyi/openapi.json\n' +
         'mcp:      https://api.clearmarket.fyi/mcp\n' +

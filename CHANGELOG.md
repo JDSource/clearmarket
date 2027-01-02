@@ -27,7 +27,18 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). This pr
 
 ---
 
-## Unreleased: venue titles, related markets, enrichment fixes
+## Unreleased: tests for the scheduled jobs, wording, documents brought up to date
+
+### Added
+- Tests for the three scheduled jobs that copy the morning results into the database (`sweep_apply`, `screen_apply`, `kalshi_finalized`). A local server stands in for storage; no network is used. `npm test` now runs 18 tests.
+
+### Changed
+- The description "reference layer" is replaced by "structured reference data for prediction markets" on the site, in the API titles, in the agent instructions and card, and in the share image. Published wires are left as written.
+- README and METHODOLOGY describe venue titles, `title_normalized`, `related_markets` and `same_contract` as released on 2027-01-01.
+
+---
+
+## 2027-01-01: venue titles, related markets, enrichment fixes
 
 ### Changed
 - Event `question` is the venue's own event title. The earlier model-rewritten title moves to `title_normalized` and is still searched by `q`.

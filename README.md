@@ -1,10 +1,10 @@
 # ClearMarket
 
-> Institutional reference layer for prediction market data. Structures, classifies, grades, and links markets across Polymarket and Kalshi so research, risk, and data teams can use them like any other asset class.
+> Structured reference data for prediction markets. Classifies, grades, and links markets across Polymarket and Kalshi so research, risk, and data teams can use them like any other asset class.
 
 **Live now:** [clearmarket.fyi](https://clearmarket.fyi) · REST `api.clearmarket.fyi/v1` · MCP `api.clearmarket.fyi/mcp` · daily wire feed at [`/signals`](https://clearmarket.fyi/signals). Open and read-only — no key required.
 
-**Coverage:** the live Kalshi + Polymarket universe (untraded placeholder slots excluded; counts on the site refresh with each ingest). Every market carries a **Resolution Clarity Grade** (RCG A/B/C) and full source provenance — the resolution source is named where the venue commits to one, and where it doesn't, that absence is classified and graded (that gap is the point). Markets listing the same question on both venues carry cross-venue links. Prices refresh hourly.
+**Coverage:** the live Kalshi + Polymarket universe (untraded placeholder slots excluded; counts on the site refresh with each ingest). Every market carries a **Resolution Clarity Grade** (RCG A/B/C) and full source provenance — the resolution source is named where the venue commits to one, and where it doesn't, that absence is classified and graded (that gap is the point). A market with a counterpart on the other venue lists it under `related_markets`; the terms of related markets can differ, and only those that pass fixed rules on threshold, direction, settlement style and date are also listed under `same_contract`. Prices refresh hourly.
 
 v0.2 · June 2026
 
@@ -133,16 +133,16 @@ Empty `resolutionSource`. Rules buried in prose. No catalyst calendar. And nothi
       "question_id": "CMX-FED26APR-UB325",   // the venue-independent question
       "rcg": {"grade": "A"},
       "resolution": {"source": "Federal Reserve Board of Governors", "arbitration_model": "kalshi_staff"},
-      // the same question priced on the other venue
-      "also_on": [{"venue": "polymarket", "market_id": "CM-MKT-0xA1B2", "price": 0.62}]
+      // the same subject on the other venue; terms can differ (price is as of the last data reload)
+      "related_markets": [{"venue": "polymarket", "market_id": "CM-MKT-0xA1B2", "price": 0.62, "same_contract": false}]
     }
   ],
 
-  "editorial_notes": "Kalshi prices this decision as eleven rate-level strike markets; Polymarket as four directional questions. They are separate single-venue events; ClearMarket links the matching questions across them by question_id (surfaced as also_on)."
+  "editorial_notes": "Kalshi prices this decision as eleven rate-level strike markets; Polymarket as four directional questions. They are separate single-venue events; ClearMarket links markets on the same subject across them by question_id (surfaced as related_markets)."
 }
 ```
 
-Two single-venue events — one Kalshi, one Polymarket — each graded, each on the FOMC catalyst calendar, with the Federal Reserve named as the source. The matching questions are linked across venues by a shared `question_id`, and each market's `also_on` surfaces its twin on the other venue with a live price.
+Two single-venue events — one Kalshi, one Polymarket — each graded, each on the FOMC catalyst calendar, with the Federal Reserve named as the source. Markets on the same subject are grouped across venues by a shared `question_id`, and each market's `related_markets` lists its counterpart on the other venue with the price at the last data reload. A counterpart appears under `same_contract` only when it passes fixed rules on threshold, direction, settlement style and date.
 
 Full record at [`samples/fed-apr-2026/specimen.json`](samples/fed-apr-2026/specimen.json) — a legacy combined-bundle specimen captured before the single-venue split; the live API now serves these as two single-venue events linked by `question_id`.
 
@@ -184,8 +184,8 @@ Two products sit on top of the same schema (a third is on the roadmap):
 
 | Product | What it does | Buyer |
 |---|---|---|
-| **CM Data** (live) | The reference layer: grade resolution clarity (RCG A/B/C), name resolution sources, link the same claim across venues, per-field provenance. Markit-shape, licensable. | Data distributors (Bloomberg, ICE, Tradeweb, VettaFi), research/risk desks, AI agents. |
-| **CM Signal** (live) | Daily wire feed on top of CM Data — news-cycle, volume-spike, cross-venue divergence, and benchmark-drift bulletins, published to web + JSON + MCP. | Analysts and desks tracking prediction-market-implied signal. |
+| **CM Data** (live) | The reference data: grade resolution clarity (RCG A/B/C), name resolution sources, link the same claim across venues, per-field provenance. Markit-shape, licensable. | Data distributors (Bloomberg, ICE, Tradeweb, VettaFi), research/risk desks, AI agents. |
+| **CM Signal** (live) | Daily wire feed on top of CM Data — news-cycle, volume-spike, and benchmark-drift bulletins (the cross-venue price-difference bulletin is suspended since 2027-01-01), published to web + JSON + MCP. | Analysts and desks tracking prediction-market-implied signal. |
 | **Rate** (roadmap) | Quantify dispute risk via historical UMA patterns. Requires UMA subgraph reader. | Swap desks pricing tail risk, middle-office counterparties sizing collateral. |
 
 ---
@@ -297,8 +297,8 @@ Four tables. Full definitions in `schema/`.
 
 - Public site, REST API, and MCP server over the full live universe
 - Resolution Clarity Grade (RCG A/B/C) on every market + named resolution source wherever the venue commits to one (uncommitted sources are classified, not hidden)
-- Cross-venue claim linking (the same graded claim across Kalshi + Polymarket)
-- CM Signal daily wire feed (news-cycle, volume-spike, cross-venue divergence, benchmark-drift)
+- Cross-venue links: related markets on the other venue, with a stricter `same_contract` list
+- CM Signal daily wire feed (news-cycle, volume-spike, benchmark-drift)
 - Hourly price refresh; four-format output (HTML + JSON-LD + parallel JSON + `llms.txt`)
 
 ### In this repo

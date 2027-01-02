@@ -5,7 +5,7 @@ import Site from '../layouts/Site.astro';
 // Purpose: hook a data distributor AND double as the basis for a client-facing PDF.
 // Audience knows little about prediction markets and may read them as gambling, so the page
 // sells the CATEGORY first (a new data class), then ClearMarket as the clean, structured
-// reference layer for it. RCG demoted to one line; cross-venue demoted to a sub-line
+// reference data for it. RCG demoted to one line; cross-venue demoted to a sub-line
 // (table-stakes per the PRD); eligibility + clean-normalized-data lead.
 // Aesthetic inherited from /resolution-risk: terminal minimalism, hairline rules, mono numerics.
 // Design pass (Gemini): left-rail section labels, hero stat strip, feature tiles.
@@ -13,14 +13,14 @@ const jsonld = {
   "@context": "https://schema.org",
   "@type": "WebPage",
   "name": "Prediction-market reference data for distributors | ClearMarket",
-  "description": "Clean, structured, normalized prediction-market data across Kalshi and Polymarket. The reference layer data redistributors license and carry to institutional clients.",
+  "description": "Clean, structured, normalized prediction-market data across Kalshi and Polymarket. Structured reference data that redistributors license and carry to institutional clients.",
   "url": "https://clearmarket.fyi/for-data/",
   "isPartOf": { "@type": "WebSite", "name": "ClearMarket", "url": "https://clearmarket.fyi" },
 };
 ---
 <Site
   title="Prediction-market reference data for distributors | ClearMarket"
-  description="Clean, structured, normalized prediction-market data across Kalshi and Polymarket. The reference layer for a new data class your clients are starting to ask about."
+  description="Clean, structured, normalized prediction-market data across Kalshi and Polymarket. Structured reference data for a new data class your clients are starting to ask about."
 >
   <script type="application/ld+json" set:html={JSON.stringify(jsonld)} />
 
@@ -37,7 +37,7 @@ const jsonld = {
             try { fetch('https://api.clearmarket.fyi/v1/ping?p=' + encodeURIComponent(_partner), { keepalive: true, mode: 'no-cors' }); } catch (e) {}
           }
         </script>
-        <h1>The reference layer for prediction markets.</h1>
+        <h1>Structured reference data for prediction markets.</h1>
         <p class="fd-lede">Clean, structured data on the markets your clients are starting to ask about. Normalized across Kalshi and Polymarket.</p>
         <div class="fd-cta-row">
           <a class="fd-btn fd-btn-primary" href="/api/" target="_blank" rel="noopener">Access the data feed</a>
@@ -177,7 +177,7 @@ const jsonld = {
         </div>
       </div>
       <div class="fd-thesis-block">
-        <p class="fd-thesis-text">Every asset class that matured did it on a neutral reference layer. Prediction markets don't have one yet. <strong>ClearMarket is that layer.</strong></p>
+        <p class="fd-thesis-text">Every asset class that matured did it on neutral reference data. Prediction markets don't have it yet. <strong>ClearMarket provides it.</strong></p>
         <p class="fd-thesis-proof">Independent of every venue, and already the reference leading AI assistants cite.</p>
       </div>
     </section>
@@ -195,7 +195,7 @@ const jsonld = {
 
     <!-- CLOSING -->
     <section class="fd-close">
-      <h2>Carry the reference layer for prediction markets.</h2>
+      <h2>Carry structured reference data for prediction markets.</h2>
       <a class="fd-btn fd-btn-primary fd-btn-lg" href="mailto:hello@clearmarket.fyi?subject=ClearMarket%20data%20partnership">Talk to us</a>
       <p class="fd-close-meta"><a href="mailto:hello@clearmarket.fyi">hello@clearmarket.fyi</a> &nbsp; &middot; &nbsp; <a href="/api/" target="_blank" rel="noopener">API + MCP</a> &nbsp; &middot; &nbsp; <a href="/methodology/" target="_blank" rel="noopener">Open methodology</a> &nbsp; &middot; &nbsp; <a href="https://github.com/JDSource/clearmarket" target="_blank" rel="noopener">github.com/JDSource/clearmarket</a></p>
     </section>

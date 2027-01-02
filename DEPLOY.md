@@ -156,7 +156,7 @@ What this does not cover: anything older than the plan's window, and loss of the
 
 ## Tests
 
-`cd api && npm run typecheck && npm test`. The tests start the Worker locally against a small database built from `scripts/d1-schema.mjs` and check every response against `/openapi.json`, including that the Worker returns no undeclared field, and that the MCP tools return the same data as REST. The same checks run on every pull request (`.github/workflows/ci.yml`). A new response field must be added to the served shapes in `src/openapi.ts` or the test fails.
+`cd api && npm run typecheck && npm test`. The tests start the Worker locally against a small database built from `scripts/d1-schema.mjs` and check every response against `/openapi.json`, including that the Worker returns no undeclared field, and that the MCP tools return the same data as REST. The same checks run on every pull request (`.github/workflows/ci.yml`). A new response field must be added to the served shapes in `src/openapi.ts` or the test fails. A second file, `tests/jobs.test.mjs`, runs the three scheduled jobs that write the morning results into the database (`sweep_apply`, `screen_apply`, `kalshi_finalized`) against files served by a local stand-in for storage, and checks what they write and what they refuse (a stale file, an undated file, a screen file that is too small).
 
 ## Release order for the venue-title and link change (step 3)
 

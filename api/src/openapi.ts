@@ -286,7 +286,7 @@ export const OPENAPI_SPEC = {
     '/v1/signals': {
       get: {
         operationId: 'listSignals',
-        summary: 'CM Signal wire index (analytics bulletins built on the reference layer)',
+        summary: 'CM Signal wire index (analytics bulletins built on the reference data)',
         responses: { '200': { description: 'Wire index', content: { 'application/json': { schema: { type: 'object' } } } } },
       },
     },
